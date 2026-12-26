@@ -1,10 +1,16 @@
 # GrindTurning
 
-Trains Turn Undead as a Cleric, with separate attack, stripping, and loot switches.
+Practice Turn Undead as a Cleric, with optional attacks, corpse stripping, and loot pickup.
+
+## Requirements
+
+- Mudlet 5 or newer with GMCP enabled. Log in as a Cleric and wait for Mudlet to receive your class and vitals.
+- Start in a room with supported undead, such as skeletons. Choose an attack style with `wset` if you want to attack after turning.
+- Prepare Vigor and carry the required runes if you want spell-based fatigue recovery. Keep your weapon unreadied for casting.
 
 ## Install or upgrade in Mudlet
 
-Paste this line into the command bar of your Dragon's Gate profile. Requires Mudlet 5 or newer and GMCP. If your older copy asks you to stop before updating, stop it, apply this upgrade, then start it again.
+Paste this line into the command bar of your Dragon's Gate profile. If your older copy asks you to stop before updating, stop it, apply the upgrade, then start it again.
 
 ```lua
 lua installPackage("https://github.com/wizzydizzy-ctrl/dragons-gate-grindturning/releases/latest/download/GrindTurningInstaller.mpackage")
@@ -24,11 +30,19 @@ grindturning update
 grindturning rollback
 ```
 
-Toggles include attack, group, strip, loot coins, and loot items. With attack off the script keeps turning immobilized undead.
+## What it does
 
-A bare switch flips the setting. Add `on` or `off` to set it explicitly. Run one combat package at a time. TheHunt and GrindTurning accept `wset` to select the attack style, or you can prefix it with the package command.
+- Turns undead until they are immobilized, then attacks with your selected style if attacks are enabled. With attacks disabled, it continues turning immobilized undead for practice.
+- Uses Lay Hands when HP drops below 40%, recovers to at least 80%, then stands and resumes. Uses Vigor when fatigue is low and casting is available.
+- Can train with other players present. For skeletons, corpse stripping, silver pickup, and supported item pickup have independent controls.
 
-TheHunt and GrindTurning save preferences by race, class, and path in the profile's `DragonGateCombat` folder. Spellcasting uses the character's actual skill and prepared spells. Public builds have starter targets and spells. Spell damage rankings use estimates. See the [public spell list](https://www.dragons-gate.com/manual/characters/classes/spells/).
+Use `grindturning attack`, `grindturning group`, `grindturning strip`, `grindturning loot coins`, and `grindturning loot items`. Run a switch by itself to toggle it or add `on` or `off`.
+
+## What it does not do
+
+- It does not roam between rooms or target living monsters.
+- It does not cast Righteous Globe or cast Vigor with a weapon readied.
+- Its coin pickup is limited to silver in skeleton rooms.
 
 Stay present and able to respond while the script runs. See the [Dragon's Gate Rules of Conduct](https://dragons-gate.com/legal/rules/).
 
