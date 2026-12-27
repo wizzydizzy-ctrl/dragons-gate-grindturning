@@ -63,7 +63,7 @@ local savedFields = {
     wsetMode = "string", wsetWeaponType = "string", targetMode = "string",
     turnEnabled = "boolean", nestOnly = "boolean", groupEnabled = "boolean",
     coinsEnabled = "boolean", itemsEnabled = "boolean",
-    grindGroupEnabled = "boolean", grindAttackEnabled = "boolean",
+    grindGroupEnabled = "boolean", grindAttackEnabled = "boolean", grindBrawlingEnabled = "boolean",
     grindStripEnabled = "boolean", grindCoinsEnabled = "boolean", grindItemsEnabled = "boolean",
 }
 local defaults = {}

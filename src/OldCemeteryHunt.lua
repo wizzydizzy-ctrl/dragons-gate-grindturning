@@ -22,6 +22,7 @@
 -- grindturning start  Train on undead as a Cleric.
 -- grindturning attack Toggle attacks. Add on or off to set it explicitly.
 -- With attacks off, GrindTurning keeps turning immobilized undead.
+-- With a shield readied, GrindTurning can punch once to switch to brawling when OR is above 6.
 -- GrindTurning trains with other players present and skips Righteous Globe.
 -- GrindTurning picks up silver coins in skeleton rooms. Use grindturning loot to toggle.
 -- Turn Undead defaults to on for clerics. Other classes attack undead directly.
@@ -98,6 +99,7 @@ local hunt = { events = {}, paused = {}, wsetMode = savedWset, wsetWeaponType = 
     namedHealer = previousHunt and previousHunt.namedHealer,
     lootEnabled = not previousHunt or previousHunt.lootEnabled ~= false,
     grindAttackEnabled = not previousHunt or previousHunt.grindAttackEnabled ~= false,
+    grindBrawlingEnabled = not previousHunt or previousHunt.grindBrawlingEnabled ~= false,
     grindStripEnabled = grindStripEnabled,
     party = previousHunt and previousHunt.party or { followers = {} },
     righteousGlobe = previousHunt and previousHunt.righteousGlobe }
@@ -113,6 +115,7 @@ end
 local settings = {
     vigorBelow = 0.50,
     sitBelow = 0.33,
+    grindTurningSitBelow = 0.25,
     resumeAt = 0.80,
     emptyRoomGoal = 0.90,
     weaponBelow = 0.10,
@@ -137,6 +140,9 @@ local settings = {
     diagnosisReplyTimeout = 1.5,
     globeReplyGrace = 4,
     globeRetryDelay = 30,
+    brawlingMaxOR = 6,
+    brawlingRatingRefresh = 90,
+    brawlingRetry = 15,
 }
 
 local attackVerbs = {
@@ -276,7 +282,7 @@ local priorityLoot = {}
 for _, keyword in ipairs(pickupOrder) do priorityLoot[keyword] = true end
 local serverTimedActions = {
     attack = true, turn = true, strip = true, treat = true, heal = true, vigor = true,
-    globe = true, ["lay hands"] = true,
+    globe = true, ["lay hands"] = true, ["brawling punch"] = true,
 }
 
 local function message(text, label)
@@ -1628,6 +1634,23 @@ local function observeReadiedWeapon(line)
     if name then hunt.weaponKeyword = name:lower():match("%f[%a]([a-z][a-z0-9'-]*)$") end
 end
 
+local function observeBrawling(line)
+    local check = hunt.brawling
+    local offensive, defensive = line:match("^OR:%s*([+-]?%d+)%s+DR:%s*([+-]?%d+)")
+    if offensive then
+        check.offensive, check.defensive, check.checkedAt = tonumber(offensive), tonumber(defensive), getEpoch()
+        if hunt.lastAction == "brawling stat" then releaseActionDelay() end
+    elseif hunt.lastAction == "brawling punch" then
+        if line:match("^You punch at the .+!$") then
+            check.nextStat = getEpoch()
+        elseif line == rankFailure or rankDirections[line] or line == "I don't see what you are referring to."
+            or line == "You must stand up first!"
+            or line == "Just as you begin to attack, you suddenly lose all desire to engage in aggression for some reason!" then
+            releaseRankDelay()
+        end
+    end
+end
+
 local function diagnosisSeverity(condition, words)
     for _, entry in ipairs(words) do
         if condition:match("%f[%a]" .. entry[1] .. "%f[%A]") then return entry[2] end
@@ -1733,6 +1756,7 @@ local function onOutput(line)
     observeGroupDamage(line)
     local delay = tonumber(line:match("^%[([%d.]+) sec%. delay%]$"))
     if hunt.grindTurning then
+        observeBrawling(line)
         observeRecovery(line, delay)
         observeGrindAction(line, delay)
         if line == "** Command Queue Cleared." then resyncGrindQueue(); return end
@@ -2600,6 +2624,28 @@ local function needsTurn()
         and (hunt.immobilizedTarget ~= hunt.targetIdentity or (hunt.grindTurning and not hunt.grindAttackEnabled))
 end
 
+local function maintainTurningBrawling(data, now, fatigue)
+    if not hunt.grindBrawlingEnabled or not hunt.targetIsUndead or data.shield_readied ~= true
+        or (fatigue and fatigue <= 0) then return false end
+    local check = hunt.brawling
+    if check.readied ~= data.weapon_readied then
+        check.readied, check.checkedAt, check.nextStat = data.weapon_readied, nil, now
+    end
+    if data.weapon_readied ~= false then return false end
+    if not check.checkedAt or now >= check.checkedAt + settings.brawlingRatingRefresh then
+        if now < check.nextStat then return false end
+        check.nextStat = now + settings.brawlingRetry
+        issue("stat", 1.25, "brawling stat")
+        return true
+    end
+    if check.offensive <= settings.brawlingMaxOR or now < check.nextPunch then return false end
+
+    check.checkedAt, check.nextStat = nil, now + 4.25
+    check.nextPunch = now + settings.brawlingRetry
+    issue("punch " .. hunt.target, 4.25, "brawling punch", hunt.targetIdentity)
+    return true
+end
+
 local function attackNext(readied)
     if needsTurn() then
         if ensureRighteousGlobe() then return end
@@ -2666,8 +2712,12 @@ local function tick()
         return
     end
     if hunt.grindTurning and waitingForRecovery(now, hp) then return end
+    local report = hunt.recoveryHealth
+    if report and hp == report.gmcpHP and report.hpMax > 0 then hp, hpMax = report.hp, report.hpMax end
+    local health = hp / hpMax
+    local sitBelow = hunt.grindTurning and settings.grindTurningSitBelow or settings.sitBelow
     local canRecoverWithoutRoom = hunt.grindTurning and hunt.inScope
-        and (hunt.recovering or hp / hpMax < 0.40)
+        and (hunt.recovering or health < sitBelow)
     local roomDeadline = hunt.roomReadDeadline or hunt.lookDeadline
     if roomDeadline then
         if now < roomDeadline then return end
@@ -2683,7 +2733,7 @@ local function tick()
     end
     if hunt.roomReadFailed and not canRecoverWithoutRoom then return end
     if hunt.grindAction then
-        if now < hunt.grindAction.deadline and hp / hpMax >= 0.40 and not hunt.recovering then return end
+        if now < hunt.grindAction.deadline and health >= sitBelow and not hunt.recovering then return end
         hunt.grindAction = nil
     end
     local occupied, groupmates, groupHealerPresent = roomOccupied()
@@ -2700,9 +2750,6 @@ local function tick()
         return
     end
 
-    local report = hunt.recoveryHealth
-    if report and hp == report.gmcpHP and report.hpMax > 0 then hp, hpMax = report.hp, report.hpMax end
-    local health = hp / hpMax
     local energy = fatigue and fatigueMax and fatigueMax > 0 and fatigue / fatigueMax
     local canCast = data.weapon_readied == false
     local nameKey = normalized(name)
@@ -2712,7 +2759,6 @@ local function tick()
     local canLoot = not grindTurning and (not withGroup or hunt.roomClear)
     local isDragon = profile.dragonRecovery
     local canRecoverWithSpells = cleric or isDragon
-    local sitBelow = grindTurning and 0.40 or settings.sitBelow
     local useLayHands = profile.layHands or (grindTurning and cleric)
     local recoverBeforeLook = grindTurning and hunt.inScope and useLayHands
         and (hunt.recovering or health < sitBelow)
@@ -2872,6 +2918,9 @@ local function tick()
         return
     end
     if not canEngage then return end
+    if grindTurning and not hunt.grindAction and not hunt.rangeCommand
+        and not (recovery and recovery.identity == hunt.targetIdentity)
+        and maintainTurningBrawling(data, now, fatigue) then return end
 
     if recovery and recovery.identity == hunt.targetIdentity and (recovery.tried == "retry" or recovery.tried == "both") then
         hunt.rankRecovery = nil
@@ -2959,6 +3008,7 @@ function hunt.start(allMobs, readyAt, grindTurning, previous)
     hunt.target, hunt.rangeCommand, hunt.lastRoundtime, hunt.mobList = nil, nil, nil, nil
     resetRoomActions()
     hunt.lastDiagnosisAt = nil
+    hunt.brawling = { readied = data.weapon_readied, nextStat = 0, nextPunch = 0 }
     hunt.diagnosisRoster, hunt.diagnosisJoinPending = nil, {}
     hunt.nextHeal, hunt.nextVigor = 0, 0
     hunt.groupSpellRetry = { heal = {}, vigor = {} }
@@ -3114,6 +3164,10 @@ local huntToggles = {
 huntToggles.walk = huntToggles.walking
 
 local grindToggles = {
+    brawling = {
+        field = "grindBrawlingEnabled",
+        status = function() return hunt.grindBrawlingEnabled and "Shield brawling on." or "Shield brawling off." end,
+    },
     group = {
         field = "grindGroupEnabled",
         status = function() return hunt.grindGroupEnabled and "Group combat on." or "Group combat off." end,
@@ -3187,7 +3241,7 @@ function hunt.command(action, commandName)
     if action == "help" then
         if grindCommand then
             message("grindturning start|stop|status|help\n"
-                .. "Toggles: attack, group, loot coins, loot items, strip. Add on or off to set a toggle.\n"
+                .. "Toggles: attack, brawling, group, loot coins, loot items, strip. Add on or off to set a toggle.\n"
                 .. "Use wset to select the attack style.", "GrindTurning")
         else
             message("thehunt start|stop|status|help\n"
@@ -3204,7 +3258,8 @@ function hunt.command(action, commandName)
         message("TheHunt is stopped. Use grindturning status for the active session.", "TheHunt")
     elseif grindCommand and (action == "" or action == "status") and not (hunt.running and hunt.grindTurning) then
         message(table.concat({ "GrindTurning is stopped. Type grindturning start to begin.",
-            grindToggles.attack.status(), grindToggles.group.status(), grindToggles.coins.status(), grindToggles.items.status(),
+            grindToggles.attack.status(), grindToggles.brawling.status(), grindToggles.group.status(),
+            grindToggles.coins.status(), grindToggles.items.status(),
             grindToggles.strip.status() }, "\n"), "GrindTurning")
     elseif combinedLootCommand and (value == "" or value == "on" or value == "off") then
         local anyEnabled = hunt[toggles.coins.field] or hunt[toggles.items.field]
@@ -3215,7 +3270,7 @@ function hunt.command(action, commandName)
             grindCommand and "GrindTurning" or "TheHunt")
     elseif (grindCommand and action ~= "" and action ~= "status" and action ~= "stop" and command ~= "share" and not validToggle)
         or (hunt.grindTurning and (command == "turn" or command == "walking" or command == "walk" or command == "targets" or command == "nest")) then
-        message("Use grindturning start, stop, status, attack, group, share, loot coins, loot items, or strip. Use wset to select the attack style.")
+        message("Use grindturning start, stop, status, attack, brawling, group, share, loot coins, loot items, or strip. Use wset to select the attack style.")
     elseif validToggle then
         if not toggle.available or toggle.available() then
             local enabled = value == "on" or (value == "" and not hunt[toggle.field])
@@ -3267,6 +3322,10 @@ function hunt.command(action, commandName)
         if hunt.grindTurning then
             table.insert(lines, 1, "GrindTurning active.")
             lines[#lines + 1] = grindToggles.attack.status()
+            lines[#lines + 1] = grindToggles.brawling.status()
+            if hunt.brawling.checkedAt then
+                lines[#lines + 1] = ("OR %d, DR %d."):format(hunt.brawling.offensive, hunt.brawling.defensive)
+            end
             lines[#lines + 1] = grindToggles.coins.status()
             lines[#lines + 1] = grindToggles.items.status()
             lines[#lines + 1] = grindToggles.strip.status()
@@ -3343,6 +3402,12 @@ local ok, err = pcall(function()
     end)
     addEvent("sysDataSendRequest", function(_, command)
         command = normalized(command)
+        if hunt.running and hunt.grindTurning then
+            local attack = command:match("^(%a+)%s")
+            if attack and (attackReplyVerbs[attack] or attack == "kill" or attack == "martial") then
+                hunt.brawling.checkedAt = nil
+            end
+        end
         if (command:match("^invoke%s") or command:match("^cast%s")) and not hunt.sendingTrackedCast then
             invalidateRunes()
             hunt.pendingRuneCast = nil
