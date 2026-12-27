@@ -57,6 +57,8 @@ Stay present and able to respond while the script runs. See the [Dragon's Gate R
 
 Pickup words confirmed by other compatible packages in the same Mudlet profile are reused for supported loot.
 
+Known failed words are skipped in later sessions. Capacity, weight, and merchant refusals leave the word lists alone.
+
 ## Update
 
 `check` reports the installed and available versions. Run `update` while the script is running or stopped. The script continues while Mudlet verifies the download, pauses while Mudlet installs it, and resumes if it was still running when the swap began. If installation fails, Mudlet attempts to restore the previous verified release and resume it. Stop the script before running `rollback` to switch to the previous saved release. Updates are manual.

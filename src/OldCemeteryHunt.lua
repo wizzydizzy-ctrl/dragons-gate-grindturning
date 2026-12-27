@@ -1044,6 +1044,7 @@ local function resetRoomActions()
     hunt.confirmedStripLoot = nil
     hunt.skeletonRoom, hunt.groundCoins, hunt.pendingCoinPickup = false, {}, nil
     hunt.groundGear, hunt.pendingGearPickup, hunt.skippedGear = {}, nil, {}
+    hunt.grindLootMisses = {}
     hunt.skeletonCorpses, hunt.grindCorpse, hunt.grindStrip = {}, nil, nil
     hunt.grindAction = nil
     hunt.diagnosedClearRoom, hunt.diagnosisAfterCombat = false, false
@@ -1897,11 +1898,24 @@ local function onOutput(line)
         elseif hunt.pendingCoinPickup and (noRoom or tooHeavy or (missing and missing:match("coins?$"))) then
             hunt.pendingCoinPickup, hunt.groundCoins = nil, {}
             releaseActionDelay()
-        elseif hunt.pendingGearPickup and (noRoom or tooHeavy
-            or missing == hunt.pendingGearPickup.keyword) then
-            hunt.skippedGear[hunt.pendingGearPickup.name] = true
-            hunt.pendingGearPickup = nil
-            releaseActionDelay()
+        elseif hunt.pendingGearPickup then
+            local pending = hunt.pendingGearPickup
+            local badWord = missing == pending.keyword or missing == pending.selector
+                or line == "I don't see what you are referring to."
+            if noRoom or tooHeavy or badWord then
+                if badWord then
+                    local misses = hunt.grindLootMisses[pending.name] or {}
+                    misses[pending.keyword] = true
+                    hunt.grindLootMisses[pending.name] = misses
+                    if sharedLootWords and sharedLootWords.reject then
+                        sharedLootWords.reject("pickup", pending.name, pending.keyword)
+                    end
+                else
+                    hunt.skippedGear[pending.name] = true
+                end
+                hunt.pendingGearPickup = nil
+                releaseActionDelay()
+            end
         end
     end
     if line == "It's called TURN UNDEAD not TURN DEAD." and hunt.lastAction == "turn" then
@@ -2181,21 +2195,40 @@ local function grindLootNext(now)
 
     if not hunt.grindItemsEnabled or hunt.gearInventoryFull then return false end
     for _, name in ipairs(grindGearOrder) do
-        local word = sharedLootWords and sharedLootWords.pickup[name]
-        local row = itemSelectors[name]
-        if type(word) ~= "string" or not word:match("^[a-z][a-z0-9'-]+$") then
-            word = row and row.ground and row.ground[1]
-        end
-        local keyword = word or objectKeywords[name]
         if not hunt.skippedGear[name] then
-            local ordinal = 0
-            for _, item in ipairs(hunt.groundGear) do
-                -- Count competing ground objects with the same keyword, such as bamboo armor.
-                if item == name or lootKeyword(item, true) == keyword
-                    or (" " .. item .. " "):find(" " .. keyword .. " ", 1, true) then ordinal = ordinal + 1 end
-                if item == name then
-                    local selector = ordinal == 1 and keyword or ordinal .. " " .. keyword
-                    hunt.pendingGearPickup = { name = name, deadline = now + 4, keyword = keyword }
+            local misses = hunt.grindLootMisses[name] or {}
+            local base = objectKeywords[name]
+            local candidates = {}
+            local function add(word)
+                if type(word) == "string" and word:match("^[a-z][a-z0-9'-]+$")
+                    and word ~= "all" and word ~= "of" and word ~= "and" and word ~= "with"
+                    and not misses[word] and not (sharedLootWords and sharedLootWords.rejected
+                        and sharedLootWords.rejected("pickup", name, word)) then
+                    candidates[#candidates + 1] = word
+                end
+            end
+            add(sharedLootWords and sharedLootWords.pickup[name])
+            add(base)
+            local row = itemSelectors[name]
+            for _, word in ipairs(row and row.ground or {}) do
+                for full in name:gmatch("[a-z][a-z0-9'-]*") do
+                    if full:sub(1, #word) == word then add(full) end
+                end
+            end
+            for word in name:gmatch("[a-z][a-z0-9'-]*") do add(word) end
+            for _, keyword in ipairs(candidates) do
+                local ordinal, selector, collision = 0, nil, false
+                for _, item in ipairs(hunt.groundGear) do
+                    if item == name then
+                        ordinal = ordinal + 1
+                        selector = selector or (ordinal == 1 and keyword or ordinal .. " " .. keyword)
+                    elseif lootKeyword(item, true) == keyword or (" " .. item .. " "):find(" " .. keyword .. " ", 1, true) then
+                        if keyword ~= base then collision = true end
+                        ordinal = ordinal + 1
+                    end
+                end
+                if selector and not collision then
+                    hunt.pendingGearPickup = { name = name, deadline = now + 4, keyword = keyword, selector = selector }
                     issue("get " .. selector, 1.25, "gear pickup")
                     return true
                 end
