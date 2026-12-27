@@ -6,6 +6,7 @@ Practice Turn Undead as a Cleric, with optional attacks, corpse stripping, and l
 
 - Mudlet 5 or newer with GMCP enabled. Log in as a Cleric and wait for Mudlet to receive your class and vitals.
 - Start in a room with supported undead, such as skeletons. Choose an attack style with `wset` if you want to attack after turning.
+- For gear replacement, carry a matching shield or spare armor in your inventory or backpack, with enough space to retrieve it. Leather mail and a light soft leather breastplate also work as fallback body armor.
 - Prepare Vigor and carry the required runes if you want spell-based fatigue recovery. Keep your weapon unreadied for casting.
 
 ## Install or upgrade in Mudlet
@@ -35,6 +36,7 @@ grindturning rollback
 - Turns undead until they are immobilized, then attacks with your selected style if attacks are enabled. With attacks disabled, it continues turning immobilized undead for practice.
 - Uses Lay Hands when HP drops below 40%, recovers to at least 80%, then stands and resumes. Uses Vigor when fatigue is low and casting is available.
 - Can train with other players present. For skeletons, corpse stripping, silver pickup, and supported item pickup have independent controls.
+- Replaces broken body armor, mail, or a shield when a suitable spare is available. It verifies the equipped item before resuming and gives urgent Lay Hands recovery priority.
 - Retries an incomplete room view once and shows the wait in `grindturning status`. Uses GMCP position and game text to verify sitting and standing. If a recovery reply goes missing, it checks posture or HP before retrying.
 - Reuses a recent DGHUD rune report for the current character and deducts weaves after confirmed casts. It refreshes near the Vigor minimum, on an insufficient-runes response, or when the report expires. GrindTurning can still use the last confirmed Vigor weave.
 
