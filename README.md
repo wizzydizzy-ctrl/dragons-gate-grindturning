@@ -21,6 +21,8 @@ The same line installs GrindTurning on a fresh profile, upgrades the older local
 
 ## Commands
 
+Type `grindturning` by itself to see its status. Use `grindturning start` and `grindturning stop` to control the session.
+
 ```text
 grindturning start
 grindturning stop
