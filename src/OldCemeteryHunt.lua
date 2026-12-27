@@ -276,6 +276,7 @@ local grindGearOrder = {
     "light slick hard snakeskin vest",
     "coat of arms emblazoned iron shield",
     "thick banded bamboo armor",
+    "soft brown doeskin armor",
 }
 local fatigueWeapons = { "mace", "spear" }
 local priorityLoot = {}

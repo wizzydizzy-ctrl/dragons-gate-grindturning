@@ -12,4 +12,5 @@ return {
     ["light slick hard snakeskin vest"] = "vest",
     ["coat of arms emblazoned iron shield"] = "shield",
     ["thick banded bamboo armor"] = "armor",
+    ["soft brown doeskin armor"] = "armor",
 }
