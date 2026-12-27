@@ -56,6 +56,18 @@ local function writeJSON(filename, value)
     return written and closed and os.rename(path .. ".tmp", path)
 end
 
+if data.DragonGateLootValues then
+    local path = root .. "/LocalCatalogs/DragonGateLootValues.lua"
+    if lfs.attributes(path, "mode") == "file" then
+        local ok, values = pcall(dofile, path)
+        if ok and type(values) == "table" then
+            data.DragonGateLootValues = values
+        else
+            package.say("Could not read the local item values. Using the bundled values.")
+        end
+    end
+end
+
 local settings = readJSON("settings.json")
 local profiles = data.DragonGateCombatProfiles
 local engine
@@ -113,7 +125,11 @@ local function claim()
     return true
 end
 
-engine = makeEngine({ name = name, data = data, claim = claim, loadSettings = loadSettings })
+if data.DragonGateLootWords and not DGSharedLootWords then
+    DGSharedLootWords = data.DragonGateLootWords()
+end
+engine = makeEngine({ name = name, data = data, claim = claim, loadSettings = loadSettings,
+    sharedLootWords = DGSharedLootWords })
 for field in pairs(savedFields) do defaults[field] = engine[field] end
 
 local function character()

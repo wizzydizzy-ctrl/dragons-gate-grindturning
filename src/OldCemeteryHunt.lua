@@ -66,6 +66,9 @@ local monsterKeywords = loadData("DragonGateMonsterCatalog")
 local objectKeywords = loadData("DragonGateObjectCatalog")
 local combatProfiles = loadData("DragonGateCombatProfiles")
 local gearReplacement = loadData("DragonGateGearReplacement")
+local itemSelectors = packaged and packaged.data.DragonGateItemSelectors or {}
+local sharedLootWords = packaged and packaged.sharedLootWords
+
 
 -- Preserve the callable hunt until the replacement has registered its handlers.
 local previousHunt = not packaged and OldCemeteryHunt or nil
@@ -1884,7 +1887,8 @@ local function onOutput(line)
                     releaseActionDelay()
                 elseif hunt.pendingGearPickup then
                     local pending = hunt.pendingGearPickup
-                    if name ~= pending.name then hunt.skippedGear[pending.name] = true end
+                    if name ~= pending.name then hunt.skippedGear[pending.name] = true
+                    elseif sharedLootWords then sharedLootWords.remember("pickup", name, pending.keyword) end
                     hunt.pendingGearPickup = nil
                     if (not matched or name ~= pending.name) and hunt.grindItemsEnabled then hunt.needsLook = true end
                     releaseActionDelay()
@@ -2177,12 +2181,18 @@ local function grindLootNext(now)
 
     if not hunt.grindItemsEnabled or hunt.gearInventoryFull then return false end
     for _, name in ipairs(grindGearOrder) do
-        local keyword = objectKeywords[name]
+        local word = sharedLootWords and sharedLootWords.pickup[name]
+        local row = itemSelectors[name]
+        if type(word) ~= "string" or not word:match("^[a-z][a-z0-9'-]+$") then
+            word = row and row.ground and row.ground[1]
+        end
+        local keyword = word or objectKeywords[name]
         if not hunt.skippedGear[name] then
             local ordinal = 0
             for _, item in ipairs(hunt.groundGear) do
                 -- Count competing ground objects with the same keyword, such as bamboo armor.
-                if item == name or lootKeyword(item, true) == keyword then ordinal = ordinal + 1 end
+                if item == name or lootKeyword(item, true) == keyword
+                    or (" " .. item .. " "):find(" " .. keyword .. " ", 1, true) then ordinal = ordinal + 1 end
                 if item == name then
                     local selector = ordinal == 1 and keyword or ordinal .. " " .. keyword
                     hunt.pendingGearPickup = { name = name, deadline = now + 4, keyword = keyword }
