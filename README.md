@@ -36,6 +36,7 @@ grindturning rollback
 - Uses Lay Hands when HP drops below 40%, recovers to at least 80%, then stands and resumes. Uses Vigor when fatigue is low and casting is available.
 - Can train with other players present. For skeletons, corpse stripping, silver pickup, and supported item pickup have independent controls.
 - Retries an incomplete room view once and shows the wait in `grindturning status`. Uses GMCP position and game text to verify sitting and standing. If a recovery reply goes missing, it checks posture or HP before retrying.
+- Reuses a recent DGHUD rune report for the current character and deducts weaves after confirmed casts. It refreshes near the Vigor minimum, on an insufficient-runes response, or when the report expires. GrindTurning can still use the last confirmed Vigor weave.
 
 Use `grindturning attack`, `grindturning group`, `grindturning strip`, `grindturning loot coins`, and `grindturning loot items`. Run a switch by itself to toggle it or add `on` or `off`.
 
