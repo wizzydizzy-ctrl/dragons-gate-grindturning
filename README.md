@@ -35,6 +35,7 @@ grindturning rollback
 - Turns undead until they are immobilized, then attacks with your selected style if attacks are enabled. With attacks disabled, it continues turning immobilized undead for practice.
 - Uses Lay Hands when HP drops below 40%, recovers to at least 80%, then stands and resumes. Uses Vigor when fatigue is low and casting is available.
 - Can train with other players present. For skeletons, corpse stripping, silver pickup, and supported item pickup have independent controls.
+- Retries an incomplete room view once and shows the wait in `grindturning status`. Uses GMCP position and game text to verify sitting and standing. If a recovery reply goes missing, it checks posture or HP before retrying.
 
 Use `grindturning attack`, `grindturning group`, `grindturning strip`, `grindturning loot coins`, and `grindturning loot items`. Run a switch by itself to toggle it or add `on` or `off`.
 
