@@ -40,7 +40,7 @@ grindturning rollback
 - Sits and uses Lay Hands when HP drops below 20%, recovers to at least 80%, then stands and resumes.
 - Starts casting Vigor on yourself below 20% fatigue. It continues until you are within 18 fatigue of maximum.
 - Can train with other players present. For skeletons, corpse stripping, silver pickup, and supported item pickup have independent controls.
-- With item pickup enabled, collects selected gear in the Wet Bar, including soft brown doeskin armor.
+- With item pickup enabled, collects Wet Bar items with a known base cost of at least **80 silver**. That is **40 silver at half-price resale**, and includes all items worth 45 silver or more at that rate. It picks up higher-value items first after coins, skips food, drinks, broken items and backpacks, and pauses item pickup if your inventory fills. The package includes known Wet Bar values and can use additional values from `DragonGateCombat/LocalCatalogs/DragonGateLootValues.lua`.
 - Replaces broken body armor, mail, or a shield when a suitable spare is available. It verifies the equipped item before resuming and gives urgent Lay Hands recovery priority.
 - Retries an incomplete room view once and shows the wait in `grindturning status`. Uses GMCP position and game text to verify sitting and standing. If a recovery reply goes missing, it checks posture or HP before retrying.
 - Reuses a recent DGHUD rune report for the current character and deducts weaves after confirmed casts. It refreshes near the Vigor minimum, on an insufficient-runes response, or when the report expires. GrindTurning can still use the last confirmed Vigor weave.

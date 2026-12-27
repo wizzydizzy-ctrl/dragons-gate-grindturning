@@ -24,7 +24,7 @@
 -- With attacks off, GrindTurning keeps turning immobilized undead.
 -- With a shield readied, GrindTurning can punch once to switch to brawling when OR is above 6.
 -- GrindTurning trains with other players present and skips Righteous Globe.
--- GrindTurning picks up silver coins in skeleton rooms. Use grindturning loot to toggle.
+-- GrindTurning picks up silver in skeleton rooms and Wet Bar loot worth 80 silver or more at base cost.
 -- Turn Undead defaults to on for clerics. Other classes attack undead directly.
 -- Grave robbers are living and use the selected attack style.
 -- Skip collared pets and any target whose command keyword could select a pet.
@@ -66,6 +66,11 @@ local monsterKeywords = loadData("DragonGateMonsterCatalog")
 local objectKeywords = loadData("DragonGateObjectCatalog")
 local combatProfiles = loadData("DragonGateCombatProfiles")
 local gearReplacement = loadData("DragonGateGearReplacement")
+local lootValues = packaged and packaged.data.DragonGateLootValues or {}
+if not packaged and directory then
+    local loadValues = loadfile(directory .. "DragonGateLootValues.lua")
+    if loadValues then lootValues = loadValues() end
+end
 local itemSelectors = packaged and packaged.data.DragonGateItemSelectors or {}
 local sharedLootWords = packaged and packaged.sharedLootWords
 
@@ -273,13 +278,15 @@ end
 local pickupOrder = { "coin", "bag", "pouch", "sack", "box", "coffer", "chest", "torture" }
 local containerKeywords = { bag = true, pouch = true, beltpouch = true, sack = true,
     box = true, strongbox = true, coffer = true, chest = true, satchel = true, backpack = true, knapsack = true }
-local grindGearOrder = {
-    "dark oiled leather breastplate",
-    "bronze studded buckskin armor",
-    "light slick hard snakeskin vest",
-    "coat of arms emblazoned iron shield",
-    "thick banded bamboo armor",
-    "soft brown doeskin armor",
+-- At half-price resale, 45 silver corresponds to a 90-silver base cost.
+-- The 80-silver base-cost floor also covers every item that meets that resale threshold.
+local grindMinimumLootCost = 80
+local grindLootNames = {
+    ["dark oiled leather breastplate"] = "heavy dark oiled leather breastplate",
+    ["bronze studded buckskin armor"] = "heavy bronze studded buckskin armor",
+    ["slick hard snakeskin vest"] = "light slick hard snakeskin vest",
+    ["thick banded bamboo armor"] = "heavy thick banded bamboo armor",
+    ["soft brown doeskin armor"] = "heavy soft brown doeskin armor",
 }
 local fatigueWeapons = { "mace", "spear" }
 local priorityLoot = {}
@@ -2171,6 +2178,26 @@ local function lootNext(now)
     return false
 end
 
+local function grindLootExcluded(name, value)
+    local row = itemSelectors[name]
+    return (value and (value.kind == 17 or value.kind == 18)) or (row and (row.food or row.drink))
+        or name:match("^broken%s+") or name:match("%s+%(broken%)$")
+        or name:match("%f[%a]backpacks?%f[%A]") or name:match("%f[%a]waterskins?$")
+        or name:match("%f[%a]canteens?$") or name:match("%f[%a]potions?$")
+end
+
+local function grindLootCatalogName(name)
+    return (name:gsub("^open%s+", ""):gsub("^closed%s+", ""):gsub("^locked%s+", ""))
+end
+
+local function grindLootValue(name)
+    local base = grindLootCatalogName(name)
+    local value = lootValues[base] or lootValues[grindLootNames[base]]
+    if value and value.cost >= grindMinimumLootCost and not grindLootExcluded(base, value) then
+        return value.cost, base
+    end
+end
+
 local function grindLootNext(now)
     if hunt.pendingCoinPickup then
         if now < hunt.pendingCoinPickup then return true end
@@ -2194,44 +2221,63 @@ local function grindLootNext(now)
     end
 
     if not hunt.grindItemsEnabled or hunt.gearInventoryFull then return false end
-    for _, name in ipairs(grindGearOrder) do
-        if not hunt.skippedGear[name] then
-            local misses = hunt.grindLootMisses[name] or {}
-            local base = objectKeywords[name]
-            local candidates = {}
-            local function add(word)
-                if type(word) == "string" and word:match("^[a-z][a-z0-9'-]+$")
-                    and word ~= "all" and word ~= "of" and word ~= "and" and word ~= "with"
-                    and not misses[word] and not (sharedLootWords and sharedLootWords.rejected
-                        and sharedLootWords.rejected("pickup", name, word)) then
-                    candidates[#candidates + 1] = word
-                end
+    local eligible, seen = {}, {}
+    for index, name in ipairs(hunt.groundGear) do
+        if not seen[name] and not hunt.skippedGear[name] then
+            seen[name] = true
+            local cost, catalogName = grindLootValue(name)
+            if cost then eligible[#eligible + 1] = { name = name, cost = cost, index = index, catalogName = catalogName } end
+        end
+    end
+    table.sort(eligible, function(a, b)
+        if a.cost ~= b.cost then return a.cost > b.cost end
+        return a.index < b.index
+    end)
+    for _, entry in ipairs(eligible) do
+        local name = entry.name
+        local misses = hunt.grindLootMisses[name] or {}
+        local base = objectKeywords[entry.catalogName] or entry.catalogName:match("%f[%a]([a-z][a-z0-9'-]*)$")
+        local candidates, added = {}, {}
+        local function add(word)
+            if type(word) == "string" and word:match("^[a-z][a-z0-9'-]+$")
+                and word ~= "all" and word ~= "of" and word ~= "and" and word ~= "with"
+                and not added[word] and not misses[word] and not (sharedLootWords and sharedLootWords.rejected
+                    and sharedLootWords.rejected("pickup", name, word)) then
+                added[word], candidates[#candidates + 1] = true, word
             end
-            add(sharedLootWords and sharedLootWords.pickup[name])
-            add(base)
-            local row = itemSelectors[name]
-            for _, word in ipairs(row and row.ground or {}) do
-                for full in name:gmatch("[a-z][a-z0-9'-]*") do
-                    if full:sub(1, #word) == word then add(full) end
-                end
+        end
+        add(sharedLootWords and sharedLootWords.pickup[name])
+        add(base)
+        local row = itemSelectors[name] or itemSelectors[entry.catalogName]
+        for _, word in ipairs(row and row.ground or {}) do
+            for full in name:gmatch("[a-z][a-z0-9'-]*") do
+                if full:sub(1, #word) == word then add(full) end
             end
-            for word in name:gmatch("[a-z][a-z0-9'-]*") do add(word) end
-            for _, keyword in ipairs(candidates) do
-                local ordinal, selector, collision = 0, nil, false
-                for _, item in ipairs(hunt.groundGear) do
-                    if item == name then
-                        ordinal = ordinal + 1
-                        selector = selector or (ordinal == 1 and keyword or ordinal .. " " .. keyword)
+        end
+        for word in name:gmatch("[a-z][a-z0-9'-]*") do add(word) end
+        for _, keyword in ipairs(candidates) do
+            local ordinal, selector, collision = 0, nil, false
+            for _, item in ipairs(hunt.groundGear) do
+                if item == name then
+                    ordinal = ordinal + 1
+                    selector = selector or (ordinal == 1 and keyword or ordinal .. " " .. keyword)
+                else
+                    local itemName = grindLootCatalogName(item)
+                    local itemValue = lootValues[itemName] or lootValues[grindLootNames[itemName]]
+                    if grindLootExcluded(itemName, itemValue) then
+                        for word in itemName:gmatch("[a-z][a-z0-9'-]*") do
+                            if word:sub(1, #keyword) == keyword then collision = true; break end
+                        end
                     elseif lootKeyword(item, true) == keyword or (" " .. item .. " "):find(" " .. keyword .. " ", 1, true) then
                         if keyword ~= base then collision = true end
                         ordinal = ordinal + 1
                     end
                 end
-                if selector and not collision then
-                    hunt.pendingGearPickup = { name = name, deadline = now + 4, keyword = keyword, selector = selector }
-                    issue("get " .. selector, 1.25, "gear pickup")
-                    return true
-                end
+            end
+            if selector and not collision then
+                hunt.pendingGearPickup = { name = name, deadline = now + 4, keyword = keyword, selector = selector }
+                issue("get " .. selector, 1.25, "gear pickup")
+                return true
             end
         end
     end
