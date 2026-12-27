@@ -115,7 +115,7 @@ end
 local settings = {
     vigorBelow = 0.50,
     sitBelow = 0.33,
-    grindTurningSitBelow = 0.25,
+    grindTurningSitBelow = 0.20,
     resumeAt = 0.80,
     emptyRoomGoal = 0.90,
     weaponBelow = 0.10,
