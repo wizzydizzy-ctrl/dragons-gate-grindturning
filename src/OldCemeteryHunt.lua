@@ -288,6 +288,7 @@ local grindLootNames = {
     ["slick hard snakeskin vest"] = "light slick hard snakeskin vest",
     ["thick banded bamboo armor"] = "heavy thick banded bamboo armor",
     ["soft brown doeskin armor"] = "heavy soft brown doeskin armor",
+    ["worn leather city guardsman armor"] = "heavy worn leather city guardsman armor",
 }
 local fatigueWeapons = { "mace", "spear" }
 local priorityLoot = {}

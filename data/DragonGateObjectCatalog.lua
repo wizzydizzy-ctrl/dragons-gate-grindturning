@@ -13,4 +13,5 @@ return {
     ["coat of arms emblazoned iron shield"] = "shield",
     ["thick banded bamboo armor"] = "armor",
     ["soft brown doeskin armor"] = "armor",
+    ["worn leather city guardsman armor"] = "armor",
 }
