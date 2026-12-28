@@ -21,9 +21,10 @@ The same line installs GrindTurning on a fresh profile, upgrades the older local
 
 ## Commands
 
-Type `grindturning` by itself to see its status. Use `grindturning start` and `grindturning stop` to control the session.
+Type `grindturning` to start or stop. Use `grindturning status` to check the session. Explicit `start` and `stop` commands also work.
 
 ```text
+grindturning
 grindturning start
 grindturning stop
 grindturning status
