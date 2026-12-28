@@ -123,9 +123,9 @@ end
 local settings = {
     dragonVigorBelow = 0.50,
     sitBelow = 0.33,
-    grindTurningSitBelow = 0.20,
-    handClericTreatBelow = 0.40,
-    handClericResumeAbove = 0.90,
+    grindTurningLayHandsBelow = 0.30,
+    grindTurningTreatBelow = 0.40,
+    grindTurningTreatResumeAbove = 0.90,
     resumeAt = 0.80,
     emptyRoomGoal = 0.90,
     weaponBelow = 0.10,
@@ -876,7 +876,6 @@ local function observeRecovery(line, delay)
     if pending.kind == "lay hands"
         and line:match("^Your order does not have the ability to lay on hands%.") then
         hunt.pendingRecovery, hunt.recovering = nil, "first aid"
-        if hunt.grindAttackEnabled then hunt.firstAidResumeAbove = settings.handClericResumeAbove end
         releaseActionDelay()
         return
     end
@@ -892,7 +891,7 @@ local function observeRecovery(line, delay)
     elseif posture == "stand" and (line == "You stand up." or line == "You are already standing!"
         or line == "You are standing.") then
         sitting, standing, hunt.lyingDown = false, true, false
-        hunt.pendingRecovery, hunt.recovering, hunt.firstAidResumeAbove = nil, false, nil
+        hunt.pendingRecovery, hunt.recovering = nil, false
         hunt.recoveryResetUsed = false
         if pending.kind == "posture" then releaseActionDelay() end
     elseif pending.kind == "lay hands" or pending.kind == "treat" then
@@ -2878,10 +2877,14 @@ local function tick()
     local nameKey = normalized(name)
     local profile = hunt.characterProfile(nameKey)
     local grindTurning = hunt.grindTurning
-    local useFirstAid = grindTurning and profile.firstAid
-    local handAttackRecovery = useFirstAid and hunt.grindAttackEnabled
-    local sitBelow = handAttackRecovery and settings.handClericTreatBelow
-        or (grindTurning and settings.grindTurningSitBelow or settings.sitBelow)
+    local useFirstAid = grindTurning and not profile.layHands
+    local handAttacking = grindTurning and profile.firstAid and hunt.grindAttackEnabled
+    local sitBelow = settings.sitBelow
+    if useFirstAid then
+        sitBelow = settings.grindTurningTreatBelow
+    elseif grindTurning then
+        sitBelow = settings.grindTurningLayHandsBelow
+    end
     local canRecoverWithoutRoom = hunt.grindTurning and hunt.inScope
         and (hunt.recovering or health < sitBelow)
     local roomDeadline = hunt.roomReadDeadline or hunt.lookDeadline
@@ -2920,7 +2923,7 @@ local function tick()
     local canCast = data.weapon_readied == false
     local canLoot = not grindTurning and (not withGroup or hunt.roomClear)
     local isDragon = profile.dragonRecovery
-    local canRecover = useFirstAid or profile.layHands or (grindTurning and cleric)
+    local canRecover = useFirstAid or profile.layHands
     local recoverBeforeLook = canRecover and canRecoverWithoutRoom
     local healingUrgently = canRecover and (hunt.recovering or ((grindTurning or hunt.target) and health < sitBelow))
 
@@ -2979,15 +2982,10 @@ local function tick()
 
     if (grindTurning or hunt.target) and cleric and canRecover and health < sitBelow and not hunt.recovering then
         hunt.recovering = useFirstAid and "first aid" or true
-        hunt.firstAidResumeAbove = handAttackRecovery and settings.handClericResumeAbove or nil
         if grindTurning then
             hunt.immobilizedTarget, hunt.pendingTurn, hunt.rankRecovery, hunt.rangeCommand = nil, nil, nil, nil
-            if useFirstAid then
-                message(handAttackRecovery and "GrindTurning is using First Aid until HP is over 90%."
-                    or "GrindTurning is using First Aid until HP is at least 80%.")
-            else
-                message("GrindTurning is recovering with Lay Hands until 80% HP.")
-            end
+            message(useFirstAid and "GrindTurning is using First Aid until HP is over 90%."
+                or "GrindTurning is recovering with Lay Hands until 80% HP.")
         else
             message(string.format("Recovering seated until over %g%% HP.", settings.resumeAt * 100))
         end
@@ -2995,13 +2993,13 @@ local function tick()
 
     if cleric and hunt.recovering then
         local firstAid = useFirstAid or hunt.recovering == "first aid"
-        local resumeAt = hunt.firstAidResumeAbove or settings.resumeAt
-        if health > resumeAt or (grindTurning and not hunt.firstAidResumeAbove and health >= resumeAt) then
+        local resumeAt = firstAid and settings.grindTurningTreatResumeAbove or settings.resumeAt
+        if health > resumeAt or (grindTurning and not firstAid and health >= resumeAt) then
             if standing ~= true or sitting == true then
                 issue("stand", 2, "stand")
                 return
             end
-            hunt.recovering, hunt.firstAidResumeAbove = false, nil
+            hunt.recovering = false
             if grindTurning then hunt.immobilizedTarget, hunt.pendingTurn = nil, nil end
         elseif sitting ~= true then
             issue("sit", 2, "sit")
@@ -3105,7 +3103,7 @@ local function tick()
         hunt.rankRecovery, recovery = nil, nil
         if not grindTurning then return attackNext(data.weapon_readied) end
     end
-    if grindTurning and not (handAttackRecovery and not needsTurn())
+    if grindTurning and not (handAttacking and not needsTurn())
         and not hunt.grindAction and not hunt.rangeCommand
         and not (recovery and recovery.identity == hunt.targetIdentity)
         and maintainTurningBrawling(data, now, fatigue) then return end
@@ -3185,7 +3183,7 @@ function hunt.start(allMobs, readyAt, grindTurning, previous)
     hunt.roomPlayers, hunt.playerList, hunt.restingRoomPlayers, hunt.roomHealers = nil, nil, {}, {}
     hunt.recovering, hunt.clericVigorActive, hunt.treating = false, false, false
     hunt.treatingWithGroup, hunt.finishedGroupRest = false, false
-    hunt.noTreatInjuryHP, hunt.firstAidResumeAbove = nil, nil
+    hunt.noTreatInjuryHP = nil
     hunt.pendingRecovery, hunt.recoveryHealth = nil, nil
     hunt.recoveryQueueReply, hunt.recoveryResetUsed = nil, false
     hunt.gearInventoryFull = false
@@ -3217,12 +3215,8 @@ function hunt.start(allMobs, readyAt, grindTurning, previous)
         hunt.righteousGlobe = previous.righteousGlobe
         hunt.fatigueFallback, hunt.weaponKeyword = previous.fatigueFallback, previous.weaponKeyword
         hunt.recovering, hunt.clericVigorActive = previous.recovering, previous.clericVigorActive
-        hunt.firstAidResumeAbove = previous.firstAidResumeAbove
-        if hunt.recovering and hunt.turningFirstAidProfile() then
+        if grindTurning and hunt.recovering and not hunt.characterProfile(normalized(name)).layHands then
             hunt.recovering = "first aid"
-            if hunt.grindAttackEnabled then
-                hunt.firstAidResumeAbove = hunt.firstAidResumeAbove or settings.handClericResumeAbove
-            end
         end
     end
     if grindTurning then
@@ -3244,7 +3238,7 @@ function hunt.recoveryState()
         walk = hunt.walk, lastDirection = hunt.lastDirection, shareAll = hunt.shareAll,
         sharedRoom = hunt.sharedRoom, namedHealer = hunt.namedHealer, party = hunt.party,
         righteousGlobe = hunt.righteousGlobe, fatigueFallback = hunt.fatigueFallback,
-        weaponKeyword = hunt.weaponKeyword, recovering = hunt.recovering, firstAidResumeAbove = hunt.firstAidResumeAbove,
+        weaponKeyword = hunt.weaponKeyword, recovering = hunt.recovering,
         clericVigorActive = hunt.clericVigorActive, gear = hunt.gear:snapshot(),
     }
 end
@@ -3505,7 +3499,7 @@ function hunt.command(action, commandName)
         elseif hunt.recoveryQueueReply and hunt.recoveryQueueReply.warned then status = "Queue clear was not confirmed. Send q c to resync."
         elseif not hunt.inScope or hunt.readingRoom or hunt.lookDeadline then status = "Waiting for a room view in the selected mode."
         elseif hunt.recovering == "first aid" then
-            status = hunt.firstAidResumeAbove and "Using First Aid until HP is over 90%." or "Using First Aid until 80% HP."
+            status = "Using First Aid until HP is over 90%."
         elseif hunt.recovering or hunt.clericVigorActive or hunt.treating or hunt.treatingWithGroup then status = "Recovering."
         else status = "Target: " .. (hunt.target or "none") .. "." end
         local gearStatus = hunt.running and hunt.gear:status()
@@ -3645,7 +3639,7 @@ local ok, err = pcall(function()
                 elseif posture == "stand" and position == 0 then
                     sitting, standing, hunt.lyingDown = false, true, false
                     hunt.pendingRecovery, hunt.recovering = nil, false
-                    hunt.firstAidResumeAbove, hunt.recoveryResetUsed = nil, false
+                    hunt.recoveryResetUsed = false
                     releaseActionDelay()
                 end
             end
