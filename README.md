@@ -6,7 +6,7 @@ Practice Turn Undead as a Cleric, with optional attacks, corpse stripping, and l
 
 - Mudlet 5 or newer with GMCP enabled. Log in as a Cleric and wait for Mudlet to receive your class and vitals.
 - Start in a room with supported undead, such as skeletons. Choose an attack style with `wset` if you want to attack after turning.
-- For gear replacement, carry a matching shield or spare armor in your inventory or backpack, with enough space to retrieve it. Leather mail and a light soft leather breastplate also work as fallback body armor.
+- For gear replacement, carry an intact spare in inventory or in an accessible backpack. The script checks for a matching piece first in each location. Fallbacks include leather mail, a light soft leather breastplate, or a light bearskin pelt for body armor, and a light leather buckler for shields. Leave enough space to retrieve the spare.
 - Prepare Vigor and carry the required runes if you want spell-based fatigue recovery. Keep your weapon unreadied for casting.
 
 ## Install or upgrade in Mudlet
