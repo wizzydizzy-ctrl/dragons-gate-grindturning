@@ -898,8 +898,10 @@ local function observeRecovery(line, delay)
     elseif pending.kind == "lay hands" or pending.kind == "treat" then
         if line == "You place your hands upon your chest and pray for a moment." or line == "You tend your wounds." then
             pending.began = true
+        elseif pending.kind == "treat" and pending.began and line == "You feel a little better." then
+            pending.treatmentConfirmed = true
         elseif pending.began and (line == "Nothing happens." or line == "You drop your bandages and have to start again."
-            or line == "You were unable to find the source of the injury.") then
+            or line == "You were unable to find the source of the injury." or line == "More bandages down the drain...") then
             pending.failed = true
         elseif pending.kind == "treat" and line == "Target is not injured." then
             hunt.noTreatInjuryHP = tonumber((vitals()).hp)
@@ -946,7 +948,7 @@ local function waitingForRecovery(now, hp)
         return true
     end
     if pending.finished then
-        if not pending.failed and hp <= pending.hpBefore and not pending.hpIncreased then
+        if not pending.failed and not pending.treatmentConfirmed and hp <= pending.hpBefore and not pending.hpIncreased then
             -- A completed heal can precede the GMCP update. Damage alone cannot confirm the heal.
             requestRecoveryHealth(now)
             issue("health", 1, "health")
