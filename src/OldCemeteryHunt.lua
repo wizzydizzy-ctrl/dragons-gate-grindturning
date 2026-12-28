@@ -28,7 +28,7 @@
 -- Turn Undead defaults to on for clerics. Other classes attack undead directly.
 -- Grave robbers are living and use the selected attack style.
 -- Skip collared pets and any target whose command keyword could select a pet.
--- In empty rooms, clerics use Heal until HP is over 90%.
+-- In empty rooms, clerics use Heal until HP is over 85%.
 -- Cleric self-Vigor starts below 20% fatigue and stops within 18 fatigue of maximum.
 -- Dragons only cast Dragon Vigor below 50% fatigue, including in empty rooms.
 -- After looting a clear room, Dragons treat to 80% HP before casting Vigor.
@@ -125,7 +125,7 @@ local settings = {
     sitBelow = 0.33,
     grindTurningLayHandsBelow = 0.30,
     grindTurningTreatBelow = 0.40,
-    grindTurningTreatResumeAbove = 0.90,
+    grindTurningResumeAbove = 0.85,
     resumeAt = 0.80,
     emptyRoomGoal = 0.90,
     weaponBelow = 0.10,
@@ -2984,8 +2984,8 @@ local function tick()
         hunt.recovering = useFirstAid and "first aid" or true
         if grindTurning then
             hunt.immobilizedTarget, hunt.pendingTurn, hunt.rankRecovery, hunt.rangeCommand = nil, nil, nil, nil
-            message(useFirstAid and "GrindTurning is using First Aid until HP is over 90%."
-                or "GrindTurning is recovering with Lay Hands until 80% HP.")
+            message(useFirstAid and "GrindTurning is using First Aid until HP is over 85%."
+                or "GrindTurning is recovering with Lay Hands until HP is over 85%.")
         else
             message(string.format("Recovering seated until over %g%% HP.", settings.resumeAt * 100))
         end
@@ -2993,8 +2993,8 @@ local function tick()
 
     if cleric and hunt.recovering then
         local firstAid = useFirstAid or hunt.recovering == "first aid"
-        local resumeAt = firstAid and settings.grindTurningTreatResumeAbove or settings.resumeAt
-        if health > resumeAt or (grindTurning and not firstAid and health >= resumeAt) then
+        local resumeAt = grindTurning and settings.grindTurningResumeAbove or settings.resumeAt
+        if health > resumeAt then
             if standing ~= true or sitting == true then
                 issue("stand", 2, "stand")
                 return
@@ -3499,7 +3499,7 @@ function hunt.command(action, commandName)
         elseif hunt.recoveryQueueReply and hunt.recoveryQueueReply.warned then status = "Queue clear was not confirmed. Send q c to resync."
         elseif not hunt.inScope or hunt.readingRoom or hunt.lookDeadline then status = "Waiting for a room view in the selected mode."
         elseif hunt.recovering == "first aid" then
-            status = "Using First Aid until HP is over 90%."
+            status = "Using First Aid until HP is over 85%."
         elseif hunt.recovering or hunt.clericVigorActive or hunt.treating or hunt.treatingWithGroup then status = "Recovering."
         else status = "Target: " .. (hunt.target or "none") .. "." end
         local gearStatus = hunt.running and hunt.gear:status()
