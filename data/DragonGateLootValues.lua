@@ -66,6 +66,7 @@ return {
     ["heavy leather skullcap"] = { cost = 26, kind = 4 },
     ["heavy soft brown doeskin armor"] = { cost = 110, kind = 2 },
     ["heavy worn leather city guardsman armor"] = { cost = 123, kind = 2 },
+    ["heavy leather strapped burlap armor"] = { cost = 90, kind = 2 },
     ["heavy thick banded bamboo armor"] = { cost = 90, kind = 2 },
     ["herbs"] = { cost = 12, kind = 17 },
     ["highly green gold sprig of reduxa"] = { cost = 20000, kind = 17 },

@@ -289,6 +289,7 @@ local grindLootNames = {
     ["thick banded bamboo armor"] = "heavy thick banded bamboo armor",
     ["soft brown doeskin armor"] = "heavy soft brown doeskin armor",
     ["worn leather city guardsman armor"] = "heavy worn leather city guardsman armor",
+    ["leather strapped burlap armor"] = "heavy leather strapped burlap armor",
 }
 local fatigueWeapons = { "mace", "spear" }
 local priorityLoot = {}
@@ -2246,9 +2247,19 @@ local function grindLootCatalogName(name)
     return (name:gsub("^open%s+", ""):gsub("^closed%s+", ""):gsub("^locked%s+", ""))
 end
 
+local function grindLootCatalogValue(name)
+    local value = lootValues[name] or lootValues[grindLootNames[name]]
+    if value then return value end
+    local unweighted = name:match("^heavy (.+)$") or name:match("^light (.+)$")
+    if unweighted and lootValues[unweighted] then return lootValues[unweighted] end
+    local heavy, light = lootValues["heavy " .. name], lootValues["light " .. name]
+    if heavy and light then return nil end
+    return heavy or light
+end
+
 local function grindLootValue(name)
     local base = grindLootCatalogName(name)
-    local value = lootValues[base] or lootValues[grindLootNames[base]]
+    local value = grindLootCatalogValue(base)
     if value and value.cost >= grindMinimumLootCost and not grindLootExcluded(base, value) then
         return value.cost, base
     end
@@ -2319,7 +2330,7 @@ local function grindLootNext(now)
                     selector = selector or (ordinal == 1 and keyword or ordinal .. " " .. keyword)
                 else
                     local itemName = grindLootCatalogName(item)
-                    local itemValue = lootValues[itemName] or lootValues[grindLootNames[itemName]]
+                    local itemValue = grindLootCatalogValue(itemName)
                     if grindLootExcluded(itemName, itemValue) then
                         for word in itemName:gmatch("[a-z][a-z0-9'-]*") do
                             if word:sub(1, #keyword) == keyword then collision = true; break end

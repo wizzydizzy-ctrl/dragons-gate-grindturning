@@ -14,4 +14,5 @@ return {
     ["thick banded bamboo armor"] = "armor",
     ["soft brown doeskin armor"] = "armor",
     ["worn leather city guardsman armor"] = "armor",
+    ["leather strapped burlap armor"] = "armor",
 }
