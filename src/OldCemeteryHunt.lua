@@ -608,6 +608,7 @@ local function observeRunes(line)
     local cast = hunt.pendingRuneCast
     if not cast or cast.character ~= name or getEpoch() > cast.replyUntil then return end
     if line:match("^Weaving those runes cost you %d+ FPs?%.$") then
+        if cast.kind == "vigor" and hunt.grindVigor then hunt.grindVigor.woven = true end
         if hunt.runeCharacter == name and hunt.runeCounts then
             for _, rune in ipairs(spellRunes[cast.record]) do
                 local count = hunt.runeCounts[rune]
@@ -946,6 +947,10 @@ local function waitingForRecovery(now, hp)
 end
 
 local function invokeSpell(spell, targetName, kind, key, patient)
+    if hunt.grindTurning and kind == "vigor" then
+        local data = vitals()
+        hunt.grindVigor = { lowestFatigue = tonumber(data.fatigue) }
+    end
     hunt.pendingRuneCast = { record = spell.record, character = normalized(hunt.character), kind = kind,
         groupmate = patient and patient.key, need = patient and patient[kind],
         replyUntil = getEpoch() + settings.combatReplyTimeout }
@@ -1023,6 +1028,7 @@ local function resyncGrindQueue()
     hunt.recoveryQueueReply, hunt.pendingRecovery, hunt.grindAction = nil, nil, nil
     if not automatic then hunt.recoveryResetUsed = false end
     hunt.pendingCoinPickup, hunt.pendingGearPickup, hunt.pendingRuneCast = nil, nil, nil
+    hunt.grindVigor = nil
     hunt.combatRequest, hunt.lastAction, hunt.lastKey = nil, nil, nil
     hunt.readingRoom, hunt.lookDeadline, hunt.retryTargetAt = false, nil, nil
     hunt.roomReadDeadline, hunt.roomReadRetried, hunt.roomReadFailed = nil, nil, nil
@@ -1192,7 +1198,9 @@ local function parseMobList(list)
                     or (hunt.grindTurning and hunt.notTurnable[name]) or not targetAllowed(isUndead) then
                     hunt.walkPastBlocked = true
                 elseif retryAt and retryAt > now then
-                    hunt.retryTargetAt = math.min(retryAt, hunt.retryTargetAt or retryAt)
+                    if not hunt.grindTurning or not hunt.target then
+                        hunt.retryTargetAt = math.min(retryAt, hunt.retryTargetAt or retryAt)
+                    end
                 elseif not hunt.target or preferred then
                     hunt.rejectedTargets[numbered] = nil
                     setTarget(numbered, keyword, cemeteryUndead[name] ~= nil or (hunt.grindTurning and isUndead), name, ordinal)
@@ -1776,6 +1784,9 @@ local function onOutput(line)
         observeBrawling(line)
         observeRecovery(line, delay)
         observeGrindAction(line, delay)
+        if hunt.grindVigor and hunt.grindVigor.woven and line == "You feel invigorated!" then
+            hunt.grindVigor.completed = true
+        end
         if line == "** Command Queue Cleared." then resyncGrindQueue(); return end
     end
     if delay then
@@ -1934,7 +1945,12 @@ local function onOutput(line)
         local request = hunt.combatRequest
         if request and request.awaiting then
             request.awaiting = false
-            hunt.deadTurnCommands[request.identity] = request.target
+            if hunt.grindTurning then
+                -- An ordinal can point at a different skeleton as soon as a corpse disappears.
+                hunt.rejectedTargets[request.target] = getEpoch() + settings.targetRetryDelay
+            else
+                hunt.deadTurnCommands[request.identity] = request.target
+            end
             refreshTarget()
             releaseActionDelay()
         end
@@ -2025,8 +2041,11 @@ local function onOutput(line)
         if hunt.grindTurning then
             local attempt = hunt.grindStrip
             local name = line:match("^The (.+) turns to dust%.$"):lower():gsub("^%d+%a+%s+", "")
-            if not attempt or not attempt.confirmed or attempt.name ~= name then return end
             local corpses = hunt.skeletonCorpses[name] or {}
+            if not attempt or not attempt.confirmed or attempt.name ~= name then
+                if #corpses > 0 then refreshTarget() end
+                return
+            end
             for slot, corpse in ipairs(corpses) do
                 if corpse == attempt then table.remove(corpses, slot); break end
             end
@@ -2795,6 +2814,15 @@ local function tick()
     onRoomChange()
     if nestRestricted() and not nestExits[hunt.room] then return end
     local now = getEpoch()
+    local vigor = hunt.grindVigor
+    if vigor then
+        if vigor.completed and fatigue and vigor.lowestFatigue and fatigue > vigor.lowestFatigue then
+            -- Let the next cast follow server roundtime once the previous one actually restored fatigue.
+            hunt.nextVigor, hunt.grindVigor = now + settings.actionReplyDelay, nil
+        elseif now >= hunt.nextVigor then
+            hunt.grindVigor = nil
+        end
+    end
     if now < math.max(hunt.readyAt, hunt.gmcpReadyAt, hunt.textReadyAt) then return end
     if hunt.lastAction == "escape" and hunt.pendingDirection then rejectCrowdExit() end
     local queueReply = hunt.recoveryQueueReply
@@ -2871,7 +2899,8 @@ local function tick()
         if hunt.gear:step(now) then return end
     end
 
-    if not hunt.target and hunt.retryTargetAt and now >= hunt.retryTargetAt then
+    if hunt.retryTargetAt and now >= hunt.retryTargetAt
+        and (hunt.grindTurning or not hunt.target) then
         hunt.retryTargetAt, hunt.needsLook = nil, true
     end
     local fresh = hunt.freshOrkDrops
@@ -3107,7 +3136,7 @@ function hunt.start(allMobs, readyAt, grindTurning, previous)
     hunt.lastDiagnosisAt = nil
     hunt.brawling = { readied = data.weapon_readied, nextStat = 0, nextPunch = 0 }
     hunt.diagnosisRoster, hunt.diagnosisJoinPending = nil, {}
-    hunt.nextHeal, hunt.nextVigor = 0, 0
+    hunt.nextHeal, hunt.nextVigor, hunt.grindVigor = 0, 0, nil
     hunt.groupSpellRetry = { heal = {}, vigor = {} }
     hunt.nextTacticalCheck, hunt.nextSkillCheck, hunt.nextCorridorCheck, hunt.nextReligionCheck = 0, 0, 0, 0
     hunt.nextDragonCheck = 0
@@ -3512,7 +3541,7 @@ local ok, err = pcall(function()
         end
         if (command:match("^invoke%s") or command:match("^cast%s")) and not hunt.sendingTrackedCast then
             invalidateRunes()
-            hunt.pendingRuneCast = nil
+            hunt.pendingRuneCast, hunt.grindVigor = nil, nil
         end
         local direction = shortDirections[command] or command
         if hunt.running and opposites[direction] then
@@ -3525,6 +3554,9 @@ local ok, err = pcall(function()
         syncWset()
         if hunt.running then
             local data = vitals()
+            local vigor = hunt.grindVigor
+            local fatigue = tonumber(data.fatigue)
+            if vigor and fatigue then vigor.lowestFatigue = math.min(vigor.lowestFatigue or fatigue, fatigue) end
             local pending = hunt.pendingRecovery
             local hp = tonumber(data.hp)
             if pending and pending.kind == "lay hands" and hp then

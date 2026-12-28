@@ -35,10 +35,10 @@ grindturning rollback
 
 ## What it does
 
-- Turns undead until they are immobilized, then attacks with your selected style if attacks are enabled. With attacks disabled, it continues turning immobilized undead for practice.
+- Turns undead until they are immobilized, then attacks with your selected style if attacks are enabled. With attacks disabled, it continues turning immobilized undead for practice. It tries the first eligible undead and temporarily skips a rejected slot while it checks for a live replacement.
 - With a readied shield and a free weapon hand, it checks OR using `stat`. Above **6 OR**, it punches the current undead target to switch to brawling for Shield Use, then rechecks after roundtime. Shield equip messages and inventory can confirm that a shield is readied. This works with regular attacks off. Use `grindturning brawling off` for turning without punches.
 - Sits and uses Lay Hands when HP drops below 20%, recovers to at least 80%, then stands and resumes.
-- Starts casting Vigor on yourself below 20% fatigue. It continues until you are within 18 fatigue of maximum.
+- Starts casting Vigor on yourself below 20% fatigue. It continues until you are within 18 fatigue of maximum. A confirmed cast and fatigue gain let the next cast follow the game’s roundtime.
 - Can train with other players present. For skeletons, corpse stripping, silver pickup, and supported item pickup have independent controls.
 - With item pickup enabled, collects Wet Bar items with a known base cost of at least **80 silver**. That is **40 silver at half-price resale**, and includes all items worth 45 silver or more at that rate. It picks up higher-value items first after coins, skips food, drinks, broken items and backpacks, and pauses item pickup if your inventory fills. The package includes known Wet Bar values and can use additional values from `DragonGateCombat/LocalCatalogs/DragonGateLootValues.lua`.
 - Replaces broken body armor, mail, or a shield when a suitable spare is available. It verifies the equipped item before resuming and gives urgent Lay Hands recovery priority.
