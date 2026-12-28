@@ -123,7 +123,7 @@ end
 local settings = {
     dragonVigorBelow = 0.50,
     sitBelow = 0.33,
-    grindTurningRecoverBelow = 0.33,
+    grindTurningRecoverBelow = 0.40,
     grindTurningResumeAbove = 0.85,
     resumeAt = 0.80,
     emptyRoomGoal = 0.90,
