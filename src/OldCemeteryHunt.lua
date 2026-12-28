@@ -123,8 +123,7 @@ end
 local settings = {
     dragonVigorBelow = 0.50,
     sitBelow = 0.33,
-    grindTurningLayHandsBelow = 0.30,
-    grindTurningTreatBelow = 0.40,
+    grindTurningRecoverBelow = 0.33,
     grindTurningResumeAbove = 0.85,
     resumeAt = 0.80,
     emptyRoomGoal = 0.90,
@@ -2879,12 +2878,7 @@ local function tick()
     local grindTurning = hunt.grindTurning
     local useFirstAid = grindTurning and not profile.layHands
     local handAttacking = grindTurning and profile.firstAid and hunt.grindAttackEnabled
-    local sitBelow = settings.sitBelow
-    if useFirstAid then
-        sitBelow = settings.grindTurningTreatBelow
-    elseif grindTurning then
-        sitBelow = settings.grindTurningLayHandsBelow
-    end
+    local sitBelow = grindTurning and settings.grindTurningRecoverBelow or settings.sitBelow
     local canRecoverWithoutRoom = hunt.grindTurning and hunt.inScope
         and (hunt.recovering or health < sitBelow)
     local roomDeadline = hunt.roomReadDeadline or hunt.lookDeadline
