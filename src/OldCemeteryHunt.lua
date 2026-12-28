@@ -808,7 +808,7 @@ local function issue(command, delay, kind, key)
         hunt.pendingRecovery = { kind = kind, hpBefore = tonumber(data.hp), position = tonumber(data.position),
             deadline = now + settings.recoveryReplyTimeout }
     end
-    if kind == "attack" or kind == "turn" or kind == "range" then
+    if kind == "attack" or kind == "turn" or kind == "range" or kind == "brawling punch" then
         hunt.combatRequest = { identity = key, target = hunt.target, awaiting = true }
     end
     if hunt.grindTurning and (kind == "attack" or kind == "turn" or kind == "strip" or kind == "vigor") then
@@ -1319,6 +1319,7 @@ local function handleRankFailure(line)
     local recovery = hunt.rankRecovery
     local required = rankDirections[line]
     if required and (hunt.lastAction == "attack" or hunt.lastAction == "turn" or hunt.lastAction == "range"
+        or hunt.lastAction == "brawling punch"
         or (hunt.lastAction == "tactical" and recovery)) then
         if not recovery or recovery.identity ~= hunt.targetIdentity then
             recovery = { identity = hunt.targetIdentity }
@@ -1351,7 +1352,8 @@ local function handleRankFailure(line)
             return true
         end
     end
-    if line ~= rankFailure or (hunt.lastAction ~= "attack" and hunt.lastAction ~= "turn") then return false end
+    if line ~= rankFailure or (hunt.lastAction ~= "attack" and hunt.lastAction ~= "turn"
+        and hunt.lastAction ~= "brawling punch") then return false end
     if recovery and recovery.identity == hunt.targetIdentity and recovery.tried == "retry" then
         releaseRankDelay()
         return true
@@ -1655,7 +1657,9 @@ local function observeBrawling(line)
     elseif hunt.lastAction == "brawling punch" then
         if line:match("^You punch at the .+!$") then
             check.nextStat = getEpoch()
-        elseif line == rankFailure or rankDirections[line] or line == "I don't see what you are referring to."
+        elseif line == rankFailure or rankDirections[line] then
+            check.nextPunch, check.nextStat = getEpoch(), getEpoch()
+        elseif line == "I don't see what you are referring to."
             or line == "You must stand up first!"
             or line == "Just as you begin to attack, you suddenly lose all desire to engage in aggression for some reason!" then
             releaseRankDelay()
@@ -1762,7 +1766,8 @@ end
 
 local function onOutput(line)
     line = line:match("^[%s%c]*(.-)[%s%c]*$")
-    hunt.gear:observe(line, getEpoch())
+    local data = vitals()
+    hunt.gear:observe(line, getEpoch(), data.shield_readied)
     observeReadiedWeapon(line)
     observeGroupPosture(line)
     observeGroupDamage(line)
@@ -1944,7 +1949,7 @@ local function onOutput(line)
     if handleDeath(line) then return end
 
     if line == "Just as you begin to attack, you suddenly lose all desire to engage in aggression for some reason!"
-        and (hunt.lastAction == "attack" or hunt.lastAction == "turn") then
+        and (hunt.lastAction == "attack" or hunt.lastAction == "turn" or hunt.lastAction == "brawling punch") then
         local request = hunt.combatRequest
         if request and request.identity then
             request.awaiting = false
@@ -1991,7 +1996,8 @@ local function onOutput(line)
         or (line == "This power only works against undead." and hunt.lastAction == "turn") then
         -- A fresh room view can select a new mob before the old command fails.
         local request = hunt.combatRequest
-        if (hunt.lastAction == "attack" or hunt.lastAction == "range" or hunt.lastAction == "turn")
+        if (hunt.lastAction == "attack" or hunt.lastAction == "range" or hunt.lastAction == "turn"
+            or hunt.lastAction == "brawling punch")
             and request and request.awaiting and hunt.target and request.identity == hunt.targetIdentity then
             request.awaiting = false
             if hunt.grindTurning and line == "This power only works against undead." then
@@ -2715,7 +2721,7 @@ local function needsTurn()
 end
 
 local function maintainTurningBrawling(data, now, fatigue)
-    if not hunt.grindBrawlingEnabled or not hunt.targetIsUndead or data.shield_readied ~= true
+    if not hunt.grindBrawlingEnabled or not hunt.targetIsUndead or hunt.gear:shieldReady(data.shield_readied) ~= true
         or (fatigue and fatigue <= 0) then return false end
     local check = hunt.brawling
     if check.readied ~= data.weapon_readied then
@@ -2859,7 +2865,9 @@ local function tick()
     if hunt.diagnosis and now >= hunt.diagnosis.deadline then hunt.diagnosis = nil end
     if hunt.inScope and not healingUrgently and not hunt.containerWork and not hunt.diagnosis
         and not hunt.pendingCoinPickup and not hunt.pendingGearPickup then
-        hunt.gear:checkShield(data.shield_readied)
+        local shieldReadied = data.shield_readied
+        if grindTurning then shieldReadied = hunt.gear:shieldReady(shieldReadied) end
+        hunt.gear:checkShield(shieldReadied)
         if hunt.gear:step(now) then return end
     end
 
@@ -3006,14 +3014,15 @@ local function tick()
         return
     end
     if not canEngage then return end
+    if recovery and recovery.identity == hunt.targetIdentity and (recovery.tried == "retry" or recovery.tried == "both") then
+        hunt.rankRecovery, recovery = nil, nil
+        if not grindTurning then return attackNext(data.weapon_readied) end
+    end
     if grindTurning and not hunt.grindAction and not hunt.rangeCommand
         and not (recovery and recovery.identity == hunt.targetIdentity)
         and maintainTurningBrawling(data, now, fatigue) then return end
 
-    if recovery and recovery.identity == hunt.targetIdentity and (recovery.tried == "retry" or recovery.tried == "both") then
-        hunt.rankRecovery = nil
-        attackNext(data.weapon_readied)
-    elseif recovery and recovery.identity == hunt.targetIdentity and recovery.pending == "tac" then
+    if recovery and recovery.identity == hunt.targetIdentity and recovery.pending == "tac" then
         recovery.tried, recovery.pending, recovery.tacDeadline = "tac", nil, now + settings.tacticalReplyTimeout
         issue("tac", settings.rankReplyDelay, "tactical", hunt.targetIdentity)
     elseif recovery and recovery.identity == hunt.targetIdentity and recovery.pending then
@@ -3411,7 +3420,12 @@ function hunt.command(action, commandName)
             table.insert(lines, 1, "GrindTurning active.")
             lines[#lines + 1] = grindToggles.attack.status()
             lines[#lines + 1] = grindToggles.brawling.status()
-            if hunt.brawling.checkedAt then
+            local data = vitals()
+            if hunt.grindBrawlingEnabled and hunt.gear:shieldReady(data.shield_readied) ~= true then
+                lines[#lines + 1] = "Shield brawling is waiting for a readied shield."
+            elseif hunt.grindBrawlingEnabled and data.weapon_readied ~= false then
+                lines[#lines + 1] = "Shield brawling is waiting for a free weapon hand."
+            elseif hunt.brawling.checkedAt then
                 lines[#lines + 1] = ("OR %d, DR %d."):format(hunt.brawling.offensive, hunt.brawling.defensive)
             end
             lines[#lines + 1] = grindToggles.coins.status()

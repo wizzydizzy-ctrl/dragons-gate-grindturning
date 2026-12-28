@@ -130,15 +130,27 @@ function Gear:finish(note)
     if self.onFinish then self.onFinish() end
 end
 
-function Gear:observe(line, now)
+function Gear:shieldReady(readied)
+    local report = self.shieldReport
+    if report and report.gmcp == readied then return report.readied end
+    self.shieldReport = nil
+    return readied
+end
+
+function Gear:observe(line, now, shieldReadied)
+    self:shieldReady(shieldReadied)
     local usedShield = line:match(" by your (.-), and is ruined!$") or line:match(" by your (.-)[!.]$")
     if usedShield and isShield(itemName(usedShield)) then self.lastShield = itemName(usedShield) end
     local strapped = line:match("^You strap the (.+) to your [%a ]+ arm%.$")
-    if strapped then self.lastShield = itemName(strapped) end
+    if strapped then
+        self.lastShield = itemName(strapped)
+        self.shieldReport = { gmcp = shieldReadied, readied = true }
+    end
     local removed = line:match("^You remove your (.+)%.$")
     local work = self.gearReplacement
-    if removed and isShield(itemName(removed)) and (not work or work.slot ~= "(shield arm)") then
-        self.lastShield = nil
+    if removed and isShield(itemName(removed)) then
+        self.shieldReport = { gmcp = shieldReadied, readied = false }
+        if not work or work.slot ~= "(shield arm)" then self.lastShield = nil end
     end
     if removed then
         local base = armorType(itemName(removed))
@@ -150,6 +162,7 @@ function Gear:observe(line, now)
         self.readingEquipped, self.sawShield = true, false
     elseif self.readingEquipped and (line == "Items carried:" or line:match("^Your inventory totals ")) then
         self.readingEquipped = false
+        self.shieldReport = { gmcp = shieldReadied, readied = self.sawShield }
         if not self.sawShield and not (work and work.slot == "(shield arm)")
             and not self.pendingGear["(shield arm)"] then self.lastShield = nil end
     end
@@ -171,6 +184,7 @@ function Gear:observe(line, now)
     elseif failedGear then
         local item = armorType(itemName(failedGear))
         if isShield(item) then
+            self.shieldReport = { gmcp = shieldReadied, readied = false }
             self.shieldChecked = true
             self:queue(item, true)
         elseif item == self.lastArmor or item == "copper armor" or item == spareBodyArmor[1] or item == spareBodyArmor[2] then

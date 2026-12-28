@@ -36,7 +36,7 @@ grindturning rollback
 ## What it does
 
 - Turns undead until they are immobilized, then attacks with your selected style if attacks are enabled. With attacks disabled, it continues turning immobilized undead for practice.
-- With a readied shield and a free weapon hand, it checks OR using `stat`. Above **6 OR**, it punches the current undead target to switch to brawling for Shield Use, then rechecks after roundtime. This works with regular attacks off. Use `grindturning brawling off` for turning without punches.
+- With a readied shield and a free weapon hand, it checks OR using `stat`. Above **6 OR**, it punches the current undead target to switch to brawling for Shield Use, then rechecks after roundtime. Shield equip messages and inventory can confirm that a shield is readied. This works with regular attacks off. Use `grindturning brawling off` for turning without punches.
 - Sits and uses Lay Hands when HP drops below 20%, recovers to at least 80%, then stands and resumes.
 - Starts casting Vigor on yourself below 20% fatigue. It continues until you are within 18 fatigue of maximum.
 - Can train with other players present. For skeletons, corpse stripping, silver pickup, and supported item pickup have independent controls.
