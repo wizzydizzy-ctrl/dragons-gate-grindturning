@@ -82,6 +82,7 @@ local savedFields = {
     coinsEnabled = "boolean", itemsEnabled = "boolean",
     grindGroupEnabled = "boolean", grindAttackEnabled = "boolean", grindBrawlingEnabled = "boolean",
     grindStripEnabled = "boolean", grindCoinsEnabled = "boolean", grindItemsEnabled = "boolean",
+    grindHealRoomEnabled = "boolean",
 }
 local defaults = {}
 local settingsKey

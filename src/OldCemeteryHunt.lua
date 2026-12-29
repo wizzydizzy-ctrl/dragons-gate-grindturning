@@ -109,6 +109,7 @@ local hunt = { events = {}, paused = {}, wsetMode = savedWset, wsetWeaponType = 
     grindAttackEnabled = not previousHunt or previousHunt.grindAttackEnabled ~= false,
     grindBrawlingEnabled = not previousHunt or previousHunt.grindBrawlingEnabled ~= false,
     grindStripEnabled = grindStripEnabled,
+    grindHealRoomEnabled = previousHunt and previousHunt.grindHealRoomEnabled == true or false,
     party = previousHunt and previousHunt.party or { followers = {} },
     righteousGlobe = previousHunt and previousHunt.righteousGlobe }
 for _, field in ipairs({ "grindCoinsEnabled", "grindItemsEnabled" }) do
@@ -298,7 +299,7 @@ local priorityLoot = {}
 for _, keyword in ipairs(pickupOrder) do priorityLoot[keyword] = true end
 local serverTimedActions = {
     attack = true, turn = true, strip = true, treat = true, heal = true, vigor = true,
-    globe = true, ["lay hands"] = true, ["brawling punch"] = true,
+    globe = true, ["lay hands"] = true, ["brawling punch"] = true, ["room heal"] = true,
 }
 
 local function message(text, label)
@@ -1062,6 +1063,8 @@ local function resyncGrindQueue()
     hunt.recoveryQueueReply, hunt.pendingRecovery, hunt.grindAction = nil, nil, nil
     if not automatic then hunt.recoveryResetUsed = false end
     hunt.pendingCoinPickup, hunt.pendingGearPickup, hunt.pendingRuneCast = nil, nil, nil
+    if hunt.diagnosis and hunt.diagnosis.roomPatients then hunt.diagnosis = nil end
+    if hunt.roomHealing then hunt.roomHealing.pending = nil end
     hunt.grindInventory, hunt.grindLootWork = nil, nil
     hunt.grindVigor = nil
     hunt.combatRequest, hunt.lastAction, hunt.lastKey = nil, nil, nil
@@ -1098,6 +1101,7 @@ local function resetRoomActions()
     hunt.grindAction = nil
     hunt.diagnosedClearRoom, hunt.diagnosisAfterCombat = false, false
     hunt.diagnosis, hunt.diagnosedGroup = nil, {}
+    hunt.roomHealing = { due = true, patients = {} }
     hunt.groupHit, hunt.groupDamage = nil, {}
     hunt.groupNeedsFollowUp = nil
 end
@@ -1783,7 +1787,9 @@ local function observeDiagnosis(line, prompt)
     local name = line:match("^You examine (" .. characterWord .. ") the .+%.%.%.$")
     if name then
         local key = normalized(name)
-        report.patient = report.groupmates[key] and { name = name, key = key, expires = report.expires } or nil
+        local eligible = report.roomPatients and key ~= normalized(hunt.character)
+            or (report.groupmates and report.groupmates[key])
+        report.patient = eligible and { name = name, key = key, expires = report.expires } or nil
         return
     end
 
@@ -1803,9 +1809,16 @@ local function observeDiagnosis(line, prompt)
     patient.woundLine = nil
     local condition = description:match("%f[%a]looks? (.+)") or description:match("%f[%a]appears? to be (.+)")
     patient.heal = condition and diagnosisSeverity(condition, healthConditions)
-    patient.vigor = condition and diagnosisSeverity(condition, fatigueConditions)
-    hunt.diagnosedGroup[patient.key] = patient
-    if patient.heal or patient.vigor then hunt.groupNeedsFollowUp = true end
+    if report.roomPatients then
+        if patient.heal then
+            patient.remaining = 2
+            report.roomPatients[patient.key] = patient
+        end
+    else
+        patient.vigor = condition and diagnosisSeverity(condition, fatigueConditions)
+        hunt.diagnosedGroup[patient.key] = patient
+        if patient.heal or patient.vigor then hunt.groupNeedsFollowUp = true end
+    end
     report.patient = nil
 end
 
@@ -1883,6 +1896,26 @@ local function onOutput(line)
     local delay = tonumber(line:match("^%[([%d.]+) sec%. delay%]$"))
     if hunt.grindTurning then
         observeGrindInventory(line)
+        local healing = hunt.roomHealing
+        if healing and healing.pending then
+            if line:match("^Weaving those runes cost you %d+ FPs?%.$") then
+                healing.pending = nil
+                invalidateRunes()
+            elseif line:find("don't have the required runes or charges", 1, true) then
+                healing.pending, healing.patients = nil, {}
+                invalidateRunes()
+                releaseActionDelay()
+            elseif line == "I don't see what you are referring to." or line:match("^I see no ")
+                or line:match("^You see no ") or line:match("^You cannot invoke")
+                or line:match("^You are too tired") then
+                healing.patients[healing.pending.key], healing.pending = nil, nil
+                releaseActionDelay()
+            elseif line:match("^%* Type%-ahead queue full%.") then
+                healing.pending, healing.patients = nil, {}
+            elseif delay then
+                healing.pending.deadline = math.max(healing.pending.deadline, getEpoch() + delay + 4)
+            end
+        end
         observeBrawling(line)
         observeRecovery(line, delay)
         observeGrindAction(line, delay)
@@ -1893,6 +1926,9 @@ local function onOutput(line)
     end
     if delay then
         hunt.textReadyAt = getEpoch() + delay + 0.25
+        if hunt.diagnosis and hunt.diagnosis.roomPatients then
+            hunt.diagnosis.deadline = math.max(hunt.diagnosis.deadline, hunt.textReadyAt + 4)
+        end
         if hunt.grindLootWork then
             hunt.grindLootWork.deadline = math.max(hunt.grindLootWork.deadline, hunt.textReadyAt + 8)
         end
@@ -2015,6 +2051,7 @@ local function onOutput(line)
             if line:match("^You pick up ") then
                 if hunt.pendingCoinPickup and items == hunt.groundCoins then
                     hunt.pendingCoinPickup = nil
+                    if hunt.grindHealRoomEnabled then hunt.roomHealing.due = true end
                     if not matched and hunt.grindCoinsEnabled then hunt.needsLook = true end
                     releaseActionDelay()
                 elseif hunt.pendingGearPickup then
@@ -2453,6 +2490,33 @@ local function grindLootNext(now)
         end
     end
 
+    if hunt.grindHealRoomEnabled and hunt.canTurn then
+        local healing = hunt.roomHealing
+        if hunt.diagnosis and hunt.diagnosis.roomPatients then return true end
+        if healing.due then
+            healing.due, healing.patients = false, {}
+            hunt.diagnosis = { roomPatients = healing.patients, deadline = now + 5, expires = now + 45 }
+            issue("diag all", 1, "diagnose")
+            return true
+        end
+        local data = vitals()
+        if data.weapon_readied == false and (tonumber(data.fatigue) or 0) >= 3 then
+            local chosen
+            for key, patient in pairs(healing.patients) do
+                if patient.remaining > 0 and patient.expires > now
+                    and (not chosen or patient.heal > chosen.heal
+                        or (patient.heal == chosen.heal and key < chosen.key)) then
+                    chosen = patient
+                end
+            end
+            if chosen then
+                chosen.remaining = chosen.remaining - 1
+                healing.pending = { key = chosen.key, deadline = now + 8 }
+                issue("invoke 1 at " .. chosen.name, 3.5, "room heal")
+                return true
+            end
+        end
+    end
     if not hunt.grindItemsEnabled or hunt.grindLootBlocked then return false end
     local eligible, seen = {}, {}
     for index, name in ipairs(hunt.groundGear) do
@@ -3050,6 +3114,11 @@ local function tick()
         end
     end
     if now < math.max(hunt.readyAt, hunt.gmcpReadyAt, hunt.textReadyAt) then return end
+    local roomHeal = hunt.grindTurning and hunt.roomHealing and hunt.roomHealing.pending
+    if roomHeal then
+        if now < roomHeal.deadline then return end
+        hunt.roomHealing.patients[roomHeal.key], hunt.roomHealing.pending = nil, nil
+    end
     if hunt.grindLootWork then
         if now < hunt.grindLootWork.deadline then return end
         if hunt.grindLootWork.kind == "drop" then hunt.grindDroppedLoot[hunt.grindLootWork.name] = true end
@@ -3555,6 +3624,15 @@ local huntToggles = {
 huntToggles.walk = huntToggles.walking
 
 local grindToggles = {
+    healroom = {
+        field = "grindHealRoomEnabled",
+        status = function() return "Room healing " .. (hunt.grindHealRoomEnabled and "on." or "off.") end,
+        changed = function(enabled)
+            if not hunt.grindTurning then return end
+            if hunt.diagnosis and hunt.diagnosis.roomPatients then hunt.diagnosis = nil end
+            hunt.roomHealing = { due = enabled, patients = {} }
+        end,
+    },
     brawling = {
         field = "grindBrawlingEnabled",
         status = function() return hunt.grindBrawlingEnabled and "Shield brawling on." or "Shield brawling off." end,
@@ -3638,7 +3716,7 @@ function hunt.command(action, commandName)
     if action == "help" then
         if grindCommand then
             message("grindturning toggles the session. Explicit commands: start, stop, status, help.\n"
-                .. "Toggles: attack, brawling, group, loot coins, loot items, strip. Add on or off to set a toggle.\n"
+                .. "Toggles: attack, brawling, group, loot coins, loot items, strip, healroom. Add on or off to set a toggle.\n"
                 .. "Use wset to select the attack style.", "GrindTurning")
         else
             message("thehunt toggles the session. Explicit commands: start, stop, status, help.\n"
@@ -3657,7 +3735,7 @@ function hunt.command(action, commandName)
         message(table.concat({ "GrindTurning is stopped. Type grindturning to start.",
             grindToggles.attack.status(), grindToggles.brawling.status(), grindToggles.group.status(),
             grindToggles.coins.status(), grindToggles.items.status(),
-            grindToggles.strip.status() }, "\n"), "GrindTurning")
+            grindToggles.strip.status(), grindToggles.healroom.status() }, "\n"), "GrindTurning")
     elseif combinedLootCommand and (value == "" or value == "on" or value == "off") then
         local anyEnabled = hunt[toggles.coins.field] or hunt[toggles.items.field]
         local enabled = value == "on" or (value == "" and not anyEnabled)
@@ -3667,7 +3745,7 @@ function hunt.command(action, commandName)
             grindCommand and "GrindTurning" or "TheHunt")
     elseif (grindCommand and action ~= "status" and action ~= "stop" and command ~= "share" and not validToggle)
         or (hunt.grindTurning and (command == "turn" or command == "walking" or command == "walk" or command == "targets" or command == "nest")) then
-        message("Use grindturning start, stop, status, attack, brawling, group, share, loot coins, loot items, or strip. Use wset to select the attack style.")
+        message("Use grindturning start, stop, status, attack, brawling, group, share, loot coins, loot items, strip, or healroom. Use wset to select the attack style.")
     elseif validToggle then
         if not toggle.available or toggle.available() then
             local enabled = value == "on" or (value == "" and not hunt[toggle.field])
@@ -3733,6 +3811,7 @@ function hunt.command(action, commandName)
             lines[#lines + 1] = grindToggles.coins.status()
             lines[#lines + 1] = grindToggles.items.status()
             lines[#lines + 1] = grindToggles.strip.status()
+            lines[#lines + 1] = grindToggles.healroom.status()
             lines[#lines + 1] = "Other players are allowed in the room."
         else
             lines[#lines + 1] = huntLootStatus()
