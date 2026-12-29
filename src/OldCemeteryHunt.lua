@@ -1092,7 +1092,7 @@ local function resetRoomActions()
     hunt.confirmedStripLoot = nil
     hunt.skeletonRoom, hunt.groundCoins, hunt.pendingCoinPickup = false, {}, nil
     hunt.groundGear, hunt.pendingGearPickup, hunt.skippedGear = {}, nil, {}
-    hunt.grindLootMisses, hunt.grindDroppedLoot = {}, {}
+    hunt.grindLootMisses, hunt.grindDroppedLoot, hunt.grindDropMisses = {}, {}, {}
     hunt.grindLootWork, hunt.grindInventory, hunt.grindLootBlocked, hunt.grindInventoryRejected = nil, nil, nil, nil
     hunt.skeletonCorpses, hunt.grindCorpse, hunt.grindStrip = {}, nil, nil
     hunt.grindAction = nil
@@ -1858,7 +1858,13 @@ local function observeGrindInventory(line)
             end
             releaseActionDelay()
         elseif line == "I don't see what you are referring to." or line:match("^I see no ")
-            or line:match("^You cannot drop") or line:match("^You can't drop") then
+            or line:match("^You have no .+ in your inventory!")
+            or line:match("^You don't have .+ in your inventory!") then
+            local misses = hunt.grindDropMisses[work.name] or {}
+            misses[work.word], hunt.grindDropMisses[work.name] = true, misses
+            hunt.grindLootWork = nil
+            releaseActionDelay()
+        elseif line:match("^You cannot drop") or line:match("^You can't drop") then
             hunt.grindLootWork, hunt.grindInventory = nil, nil
             hunt.grindLootBlocked = true
             releaseActionDelay()
@@ -2341,9 +2347,10 @@ end
 
 local function grindDropWord(candidate, inventory)
     local base = candidate.name
+    local misses = hunt.grindDropMisses[base] or {}
     local best
     for word in base:gmatch("[a-z][a-z0-9'-]*") do
-        if #word >= 3 and word ~= "all" and word ~= "your"
+        if #word >= 3 and not misses[word] and word ~= "all" and word ~= "your"
             and word ~= "the" and word ~= "and" and word ~= "with"
             and word ~= "damaged" and word ~= "worn" and word ~= "broken"
             and (not best or #word > #best) then
@@ -3556,7 +3563,7 @@ local grindToggles = {
         field = "grindItemsEnabled",
         status = function()
             if not hunt.grindItemsEnabled then return "Item pickup off." end
-            return "Item pickup on. Reserves one inventory slot."
+            return "Item pickup on. Highest value first. Reserves one inventory slot."
                 .. (hunt.grindLootBlocked and " Waiting for an inventory change." or "")
         end,
         changed = function(enabled)
