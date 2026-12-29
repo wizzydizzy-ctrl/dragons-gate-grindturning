@@ -135,7 +135,9 @@ if data.DragonGateLootWords and not (DGSharedLootWords and DGSharedLootWords.rej
     DGSharedLootWords = data.DragonGateLootWords()
 end
 engine = makeEngine({ name = name, data = data, claim = claim, loadSettings = loadSettings,
-    sharedLootWords = DGSharedLootWords })
+    sharedLootWords = DGSharedLootWords,
+    dropSelectors = name == "GrindTurning" and readJSON("drop-selectors.json") or nil,
+    saveDropSelectors = name == "GrindTurning" and function(value) return writeJSON("drop-selectors.json", value) end })
 for field in pairs(savedFields) do defaults[field] = engine[field] end
 
 local function character()

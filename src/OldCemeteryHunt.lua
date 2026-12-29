@@ -73,6 +73,7 @@ if not packaged and directory then
 end
 local itemSelectors = packaged and packaged.data.DragonGateItemSelectors or {}
 local sharedLootWords = packaged and packaged.sharedLootWords
+local grindDropSelectors = packaged and packaged.dropSelectors or {}
 
 
 -- Preserve the callable hunt until the replacement has registered its handlers.
@@ -901,8 +902,8 @@ local function observeRecovery(line, delay)
     elseif pending.kind == "lay hands" or pending.kind == "treat" then
         if line == "You place your hands upon your chest and pray for a moment." or line == "You tend your wounds." then
             pending.began = true
-        elseif pending.kind == "treat" and pending.began and line == "You feel a little better." then
-            pending.treatmentConfirmed = true
+        elseif pending.began and (line == "You feel a little better." or line == "You suddenly feel better.") then
+            pending.healConfirmed = true
         elseif pending.began and (line == "Nothing happens." or line == "You drop your bandages and have to start again."
             or line == "You were unable to find the source of the injury." or line == "More bandages down the drain...") then
             pending.failed = true
@@ -917,9 +918,12 @@ local function observeRecovery(line, delay)
         elseif pending.kind == "treat" and line == "You're too tired to do that right now." then
             pending.finished, pending.failed = true, true
         elseif pending.began and (delay or line == ">" or line:match("^%[%d+%].* hp, .* ftg >$")) then
-            pending.finished = true
+            if not pending.finished then
+                pending.finished = true
+                pending.hpCheckAt = getEpoch() + 0.40
+                if hunt.lastAction == pending.kind then releaseActionDelay() end
+            end
             hunt.recoveryResetUsed = false
-            if hunt.lastAction == pending.kind then releaseActionDelay() end
         end
     elseif pending.kind == "health" then
         local hp, hpMax = line:match("^HP:%s*(%d+)%s*/%s*(%d+)%s+Ftg:")
@@ -951,8 +955,10 @@ local function waitingForRecovery(now, hp)
         return true
     end
     if pending.finished then
-        if not pending.failed and not pending.treatmentConfirmed and hp <= pending.hpBefore and not pending.hpIncreased then
-            -- A completed heal can precede the GMCP update. Damage alone cannot confirm the heal.
+        if not pending.failed and not pending.hpIncreased and hp <= pending.hpBefore
+            and not (pending.healConfirmed and pending.hpAfterHeal) then
+            -- A heal can finish before GMCP delivers the resulting HP. Give it a chance before probing.
+            if pending.hpCheckAt and now < pending.hpCheckAt then return true end
             requestRecoveryHealth(now)
             issue("health", 1, "health")
             return true
@@ -1072,6 +1078,7 @@ local function resyncGrindQueue()
     hunt.roomReadDeadline, hunt.roomReadRetried, hunt.roomReadFailed = nil, nil, nil
     hunt.mobList, hunt.playerList, hunt.groundText = nil, nil, nil
     hunt.corpse, hunt.grindCorpse = nil, nil
+    hunt.grindStripCoins, hunt.grindCoinRefresh = nil, nil
     refreshTarget()
     hunt.needsLook = true
     releaseActionDelay()
@@ -1094,6 +1101,7 @@ local function resetRoomActions()
     hunt.roomReadDeadline, hunt.roomReadRetried, hunt.roomReadFailed = nil, nil, nil
     hunt.confirmedStripLoot = nil
     hunt.skeletonRoom, hunt.groundCoins, hunt.pendingCoinPickup = false, {}, nil
+    hunt.grindStripCoins, hunt.grindCoinRefresh, hunt.grindCoinMiss = nil, nil, nil
     hunt.groundGear, hunt.pendingGearPickup, hunt.skippedGear = {}, nil, {}
     hunt.grindLootMisses, hunt.grindDroppedLoot, hunt.grindDropMisses = {}, {}, {}
     hunt.grindLootWork, hunt.grindInventory, hunt.grindLootBlocked, hunt.grindInventoryRejected = nil, nil, nil, nil
@@ -1155,6 +1163,7 @@ local function onRoomTitle(title)
     hunt.grindCorpse = nil
     hunt.groundText, hunt.checkLoot = nil, false
     hunt.groundCoins, hunt.groundGear = {}, {}
+    hunt.grindStripCoins, hunt.grindCoinRefresh = nil, nil
     for _, item in ipairs(hunt.groundContainers) do removeQueuedPickup(item.keyword) end
     hunt.groundContainers, hunt.ignoredContainerKeywords = {}, {}
     hunt.lookDeadline = nil
@@ -1778,7 +1787,8 @@ end
 local function observeDiagnosis(line, prompt)
     local report = hunt.diagnosis
     if not report or getEpoch() > report.deadline then return end
-    if prompt then
+    if prompt or (report.roomPatients and line == "You are alone.") then
+        if line == "You are alone." then hunt.otherPlayers, hunt.roomPlayers = false, nil end
         hunt.diagnosis = nil
         releaseActionDelay()
         return
@@ -1832,6 +1842,21 @@ local function rejectCrowdExit()
     return true
 end
 
+local function learnGrindDrop(name, word, success)
+    local evidence = grindDropSelectors[name]
+    if type(evidence) ~= "table" then evidence = {}; grindDropSelectors[name] = evidence end
+    if type(evidence.misses) ~= "table" then evidence.misses = {} end
+    if success then
+        if evidence.word == word and not evidence.misses[word] then return end
+        evidence.word, evidence.misses[word] = word, nil
+    else
+        if evidence.misses[word] then return end
+        evidence.misses[word] = true
+        if evidence.word == word then evidence.word = nil end
+    end
+    if packaged and packaged.saveDropSelectors then packaged.saveDropSelectors(grindDropSelectors) end
+end
+
 local function observeGrindInventory(line)
     local work = hunt.grindLootWork
     local item, slot = line:match("^(.-)%s+%[[%d.]+%s+lbs?%]%s*(.*)$")
@@ -1864,6 +1889,7 @@ local function observeGrindInventory(line)
                 hunt.grindLootBlocked = true
                 message("The drop reply named a different item. Item pickup paused until inventory changes.")
             elseif hunt.grindInventory then
+                learnGrindDrop(work.name, work.word, true)
                 table.remove(hunt.grindInventory.items, work.index)
                 hunt.grindInventory.count = hunt.grindInventory.count - 1
                 hunt.gearInventoryFull = false
@@ -1875,6 +1901,7 @@ local function observeGrindInventory(line)
             or line:match("^You don't have .+ in your inventory!") then
             local misses = hunt.grindDropMisses[work.name] or {}
             misses[work.word], hunt.grindDropMisses[work.name] = true, misses
+            learnGrindDrop(work.name, work.word, false)
             hunt.grindLootWork = nil
             releaseActionDelay()
         elseif line:match("^You cannot drop") or line:match("^You can't drop") then
@@ -2012,6 +2039,29 @@ local function onOutput(line)
 
     if not hunt.inScope then return end
     if hunt.grindTurning then
+        if not hunt.readingRoom then
+            local arrived = line:match("^(" .. characterWord .. ") just entered through ")
+            local departed = line:match("^(" .. characterWord .. ") just went through ")
+            if arrived then
+                hunt.otherPlayers = true
+                local names = hunt.roomPlayers
+                if names then
+                    local alreadyListed = false
+                    for _, player in ipairs(names) do
+                        if normalized(player) == normalized(arrived) then alreadyListed = true; break end
+                    end
+                    if not alreadyListed then names[#names + 1] = arrived end
+                end
+            elseif departed and hunt.roomPlayers then
+                for index, player in ipairs(hunt.roomPlayers) do
+                    if normalized(player) == normalized(departed) then
+                        table.remove(hunt.roomPlayers, index)
+                        break
+                    end
+                end
+                hunt.otherPlayers = #hunt.roomPlayers > 0
+            end
+        end
         local stripped = hunt.grindStrip and line:match("^You strip the (.+)'s body%.$")
         local pickedUp = line:match("^You pick up (.+)%.$") or line:match("^.+ just picked up (.+)%.$")
         local noRoom = line == "No room in your inventory for that object!"
@@ -2021,6 +2071,13 @@ local function onOutput(line)
         local missing = line:match('^I see no "(.+)" in the room!$')
         if stripped and stripped:lower():gsub("^%d+%a+%s+", "") == hunt.grindStrip.name then
             hunt.grindStrip.confirmed = true
+        elseif hunt.grindCoinsEnabled and hunt.grindStrip and hunt.grindStrip.confirmed then
+            local found = line:match("^You find its (.+)[.!]$")
+            local coin = found and groundLootName(found)
+            if coin and coin:match("^%a+ coins?$") then
+                hunt.groundCoins[#hunt.groundCoins + 1] = coin
+                hunt.grindStripCoins, hunt.grindCoinMiss = true, nil
+            end
         end
 
         if (line:match("^You drop .+%.$") and not line:match("^You drop your bandages"))
@@ -2047,13 +2104,21 @@ local function onOutput(line)
                     break
                 end
             end
-            if line:match("^You pick up ") then
-                if hunt.pendingCoinPickup and items == hunt.groundCoins then
-                    hunt.pendingCoinPickup = nil
-                    if hunt.grindHealRoomEnabled then hunt.roomHealing.due = true end
-                    if not matched and hunt.grindCoinsEnabled then hunt.needsLook = true end
-                    releaseActionDelay()
-                elseif hunt.pendingGearPickup then
+            if items == hunt.groundCoins then
+                if line:match("^You pick up ") then
+                    if hunt.pendingCoinPickup then
+                        hunt.pendingCoinPickup, hunt.grindCoinMiss = nil, nil
+                        if hunt.grindHealRoomEnabled then hunt.roomHealing.due = true end
+                        if not matched then hunt.grindCoinRefresh = true end
+                        releaseActionDelay()
+                    end
+                elseif hunt.grindCoinsEnabled and hunt.skeletonRoom then
+                    -- Another pickup invalidates the loose-coin ordinals, including a queued pickup.
+                    hunt.grindCoinRefresh, hunt.grindCoinMiss = true, nil
+                end
+                if hunt.grindCoinRefresh then hunt.needsLook = true end
+            elseif line:match("^You pick up ") then
+                if hunt.pendingGearPickup then
                     local pending = hunt.pendingGearPickup
                     if hunt.grindInventory then
                         local inventory = hunt.grindInventory
@@ -2068,12 +2133,16 @@ local function onOutput(line)
                     hunt.pendingGearPickup = nil
                     if (not matched or name ~= pending.name) and hunt.grindItemsEnabled then hunt.needsLook = true end
                     releaseActionDelay()
-                elseif items == hunt.groundGear then
+                else
                     hunt.grindInventory = nil
                 end
             end
-        elseif hunt.pendingCoinPickup and (noRoom or tooHeavy or (missing and missing:match("coins?$"))) then
+        elseif hunt.pendingCoinPickup and (refusedItem or noRoom or (missing and missing:match("coins?$"))
+            or line == "I don't see what you are referring to.") then
             hunt.pendingCoinPickup, hunt.groundCoins = nil, {}
+            if not refusedItem and not noRoom and not hunt.grindCoinMiss then
+                hunt.grindCoinRefresh, hunt.grindCoinMiss, hunt.needsLook = true, true, true
+            end
             releaseActionDelay()
         elseif hunt.pendingGearPickup then
             local pending = hunt.pendingGearPickup
@@ -2387,11 +2456,16 @@ local function grindDropWord(candidate, inventory)
     local misses = hunt.grindDropMisses[base] or {}
     local row = itemSelectors[base] or {}
     local knownMisses = row.dropMisses or {}
-    local preferred = row.drop and row.drop[1] or (row.shop and row.shop[1])
+    local learned = grindDropSelectors[base]
+    local savedMisses = type(learned) == "table" and type(learned.misses) == "table" and learned.misses or {}
+    local preferred = (type(learned) == "table" and learned.word) or (row.drop and row.drop[1])
+        or (sharedLootWords and sharedLootWords.sale[base]) or (row.shop and row.shop[1])
         or (row.ground and row.ground[1])
     local best
+    local confirmed = type(learned) == "table" and learned.word or (row.drop and row.drop[1])
+        or (sharedLootWords and sharedLootWords.sale[base])
     for word in base:gmatch("[a-z][a-z0-9'-]*") do
-        if #word >= 3 and not misses[word] and not knownMisses[word]
+        if #word >= 3 and not misses[word] and not knownMisses[word] and not savedMisses[word]
             and word ~= "all" and word ~= "your"
             and word ~= "the" and word ~= "and" and word ~= "with"
             and word ~= "damaged" and word ~= "worn" and word ~= "broken"
@@ -2410,7 +2484,7 @@ local function grindDropWord(candidate, inventory)
                 end
             end
             if unique then
-                if word == preferred then return word end
+                if word == preferred then return word, word == confirmed end
                 best = word
             end
         end
@@ -2434,8 +2508,11 @@ local function grindMakeSpace(entry, now)
             and not grindPreservedGear[base] and name ~= hunt.gear.lastArmor and name ~= hunt.gear.lastShield
             and value.kind ~= 10 and value.kind ~= 13 and value.kind ~= 15 and value.kind ~= 16
             and value.kind ~= 19 and value.kind ~= 29 and value.kind ~= 30 and value.kind ~= 39 and value.kind ~= 40 then
-            local word = grindDropWord(item, inventory)
-            if word then candidates[#candidates + 1] = { name = name, word = word, cost = value.cost, index = index } end
+            local word, confirmed = grindDropWord(item, inventory)
+            if word then
+                candidates[#candidates + 1] = { name = name, word = word, cost = value.cost,
+                    index = index, confirmed = confirmed }
+            end
         end
     end
     table.sort(candidates, function(a, b)
@@ -2444,6 +2521,11 @@ local function grindMakeSpace(entry, now)
     end)
     if #candidates < needed then return end
     local cheapest = candidates[1]
+    if hunt.grindDropMisses[cheapest.name] then
+        for _, candidate in ipairs(candidates) do
+            if candidate.confirmed then cheapest = candidate; break end
+        end
+    end
     cheapest.kind, cheapest.deadline = "drop", now + 8
     hunt.grindLootWork = cheapest
     hunt.sendingGrindLoot = true
@@ -2452,34 +2534,46 @@ local function grindMakeSpace(entry, now)
     return "waiting"
 end
 
-local function grindLootNext(now)
+local function grindCoinsNext(now)
     if hunt.pendingCoinPickup then
         if now < hunt.pendingCoinPickup then return true end
         hunt.pendingCoinPickup, hunt.groundCoins = nil, {}
-    end
-    local pendingGear = hunt.pendingGearPickup
-    if pendingGear then
-        if now < pendingGear.deadline then return true end
-        hunt.skippedGear[pendingGear.name], hunt.pendingGearPickup = true, nil
-    end
-    if hunt.grindStripEnabled and hunt.corpse then stripCorpse(); return true end
-    if hunt.grindCoinsEnabled and hunt.skeletonRoom then
-        for index, coin in ipairs(hunt.groundCoins) do
-            if not hunt.gearInventoryFull or coin:match("^silver coins?$") then
-                local selector = index == 1 and "coin" or index .. " coin"
-                hunt.pendingCoinPickup = now + 3
-                hunt.sendingGrindLoot = true
-                issue("get " .. selector, 1.25, "coin pickup")
-                hunt.sendingGrindLoot = nil
-                return true
-            end
+        if not hunt.grindCoinMiss then
+            hunt.grindCoinRefresh, hunt.grindCoinMiss, hunt.needsLook = true, true, true
         end
     end
+    if hunt.grindCoinRefresh or not hunt.grindCoinsEnabled or not hunt.skeletonRoom then return false end
+    for index, coin in ipairs(hunt.groundCoins) do
+        if not hunt.gearInventoryFull or coin:match("^silver coins?$") then
+            local selector = index == 1 and "coin" or index .. " coin"
+            hunt.pendingCoinPickup = now + 3
+            hunt.sendingGrindLoot = true
+            issue("get " .. selector, 1.25, "coin pickup")
+            hunt.sendingGrindLoot = nil
+            return true
+        end
+    end
+    hunt.grindStripCoins = nil
+    return false
+end
 
+local function grindHasRoomPatients()
+    if hunt.otherPlayers then return true end
+    local players = gmcp and gmcp.Room and gmcp.Room.Players
+    for _, player in pairs(type(players) == "table" and players or {}) do
+        local name = type(player) == "table" and player.name or player
+        if type(name) == "string" and normalized(name) ~= normalized(hunt.character) then return true end
+    end
+    return false
+end
+
+local function grindLootNext(now)
     if hunt.grindHealRoomEnabled and hunt.canTurn then
         local healing = hunt.roomHealing
         if hunt.diagnosis and hunt.diagnosis.roomPatients then return true end
-        if healing.due then
+        if healing.due and not grindHasRoomPatients() then
+            healing.due, healing.patients = false, {}
+        elseif healing.due then
             healing.due, healing.patients = false, {}
             hunt.diagnosis = { roomPatients = healing.patients, deadline = now + 5, expires = now + 45 }
             issue("diag all", 1, "diagnose")
@@ -2502,6 +2596,11 @@ local function grindLootNext(now)
                 return true
             end
         end
+    end
+    local pendingGear = hunt.pendingGearPickup
+    if pendingGear then
+        if now < pendingGear.deadline then return true end
+        hunt.skippedGear[pendingGear.name], hunt.pendingGearPickup = true, nil
     end
     if not hunt.grindItemsEnabled or hunt.grindLootBlocked then return false end
     local eligible, seen = {}, {}
@@ -3095,18 +3194,20 @@ local function tick()
     if vigor then
         if vigor.completed and fatigue and vigor.lowestFatigue and fatigue > vigor.lowestFatigue then
             -- Let the next cast follow server roundtime once the previous one actually restored fatigue.
-            hunt.nextVigor, hunt.grindVigor = now + settings.actionReplyDelay, nil
+            hunt.nextVigor, hunt.grindVigor = now, nil
         elseif now >= hunt.nextVigor then
             hunt.grindVigor = nil
         end
     end
     if now < math.max(hunt.readyAt, hunt.gmcpReadyAt, hunt.textReadyAt) then return end
     local roomHeal = hunt.grindTurning and hunt.roomHealing and hunt.roomHealing.pending
-    if roomHeal then
+    local urgentRecovery = hunt.grindTurning and hunt.inScope and hunt.canTurn
+        and (hunt.recovering or hp < hpMax * settings.grindTurningRecoverBelow)
+    if roomHeal and not urgentRecovery then
         if now < roomHeal.deadline then return end
         hunt.roomHealing.patients[roomHeal.key], hunt.roomHealing.pending = nil, nil
     end
-    if hunt.grindLootWork then
+    if hunt.grindLootWork and not urgentRecovery then
         if now < hunt.grindLootWork.deadline then return end
         if hunt.grindLootWork.kind == "drop" then hunt.grindDroppedLoot[hunt.grindLootWork.name] = true end
         hunt.grindLootWork, hunt.grindInventory, hunt.grindLootBlocked = nil, nil, true
@@ -3140,7 +3241,7 @@ local function tick()
     local canRecoverWithoutRoom = hunt.grindTurning and hunt.inScope
         and (hunt.recovering or health < sitBelow)
     local roomDeadline = hunt.roomReadDeadline or hunt.lookDeadline
-    if roomDeadline then
+    if roomDeadline and (now >= roomDeadline or not canRecoverWithoutRoom) then
         if now < roomDeadline then return end
         hunt.readingRoom, hunt.mobList, hunt.playerList = false, nil, nil
         hunt.roomReadDeadline, hunt.lookDeadline = nil, nil
@@ -3204,6 +3305,7 @@ local function tick()
         return
     end
     if hunt.needsLook and not recoverBeforeLook then
+        if grindTurning and (hunt.grindStripCoins or hunt.pendingCoinPickup) and grindCoinsNext(now) then return end
         if hunt.roomReadFailed then return end
         if now < hunt.lookAfter then return end
         lookRoom(now)
@@ -3280,7 +3382,25 @@ local function tick()
     end
 
     if hunt.needsLook then return end
-    if grindTurning and grindLootNext(now) then return end
+    if grindTurning then
+        if hunt.pendingCoinPickup and grindCoinsNext(now) then return end
+        if hunt.grindStripEnabled and hunt.corpse then stripCorpse(); return end
+        if grindCoinsNext(now) then return end
+        if hunt.needsLook then return end
+        if hunt.clericVigorActive and canCast then
+            if hunt.grindVigor or (hunt.lastAction == "vigor" and now < hunt.nextVigor) then return end
+            if now >= hunt.nextVigor then
+                local spell, waiting = recoverySpell(nameKey, profile.vigor, "vigor", now)
+                if waiting then return end
+                if spell then
+                    hunt.nextVigor = now + settings.spellRetry
+                    invokeSpell(spell, name, "vigor")
+                    return
+                end
+            end
+        end
+        if grindLootNext(now) then return end
+    end
     local canEngage = not grindTurning or hunt.grindAttackEnabled or needsTurn()
     local recovery = hunt.rankRecovery
     if canEngage and recovery and recovery.identity == hunt.targetIdentity and recovery.required then
@@ -3329,8 +3449,7 @@ local function tick()
 
     local needsVigor = energy and ((cleric and hunt.clericVigorActive)
         or (not cleric and isDragon and energy < settings.dragonVigorBelow))
-    if canCast and needsVigor
-        and (not (grindTurning or isDragon) or now >= hunt.nextVigor) then
+    if not grindTurning and canCast and needsVigor and (not isDragon or now >= hunt.nextVigor) then
         local spell, waiting = recoverySpell(nameKey, profile.vigor, "vigor", now)
         if waiting then return end
         if spell then
@@ -3646,6 +3765,7 @@ local grindToggles = {
         changed = function(enabled)
             if not hunt.grindTurning then return end
             hunt.groundCoins, hunt.pendingCoinPickup = {}, nil
+            hunt.grindStripCoins, hunt.grindCoinRefresh = nil, nil
             if enabled then hunt.needsLook = true end
         end,
     },
@@ -3912,6 +4032,7 @@ local ok, err = pcall(function()
             if pending and (pending.kind == "lay hands" or pending.kind == "treat") and hp then
                 local previousHP = pending.lastHP or pending.hpBefore
                 if pending.began and previousHP and hp > previousHP then pending.hpIncreased = true end
+                if pending.healConfirmed and hp ~= previousHP then pending.hpAfterHeal = true end
                 pending.lastHP = hp
             end
             local position = tonumber(data.position)
