@@ -280,16 +280,17 @@ local pickupOrder = { "coin", "bag", "pouch", "sack", "box", "coffer", "chest", 
 local containerKeywords = { bag = true, pouch = true, beltpouch = true, sack = true,
     box = true, strongbox = true, coffer = true, chest = true, satchel = true, backpack = true, knapsack = true }
 local grindInventoryLimit = 25
-local grindGearKinds = { [1] = true, [2] = true, [3] = true, [4] = true,
-    [21] = true, [27] = true, [28] = true }
+local grindGearKinds = { [1] = true, [2] = true, [3] = true, [21] = true }
 local grindGearNouns = {
     armor = true, mail = true, breastplate = true, cuirass = true, hauberk = true, brigandine = true,
-    shield = true, buckler = true, targe = true, helm = true, helmet = true, gauntlets = true,
-    greaves = true, vambraces = true, bracers = true, pauldrons = true, sabatons = true,
+    shield = true, buckler = true, targe = true,
+    helm = 4, helmet = 4, barbuta = 4, coif = 4, gauntlets = 28, vambraces = 28, bracers = 28,
+    greaves = true, pauldrons = true, sabatons = 27,
     sword = true, blade = true, dagger = true, stiletto = true, spear = true, halberd = true,
     mace = true, club = true, axe = true, hatchet = true, rapier = true, saber = true,
     bow = true, crossbow = true, blowgun = true, staff = true, quarterstaff = true, flail = true,
     ["battle-axe"] = true, claymore = true, scimitar = true, longsword = true, shortsword = true,
+    pike = true, whip = true, scythe = true, maul = true,
 }
 local grindPreservedGear = {
     ["leather mail"] = true, ["soft leather breastplate"] = true, ["bearskin pelt"] = true,
@@ -2352,9 +2353,11 @@ local function grindLootValue(name)
     local base = grindLootCatalogName(name)
     local value = grindLootCatalogValue(base)
     if grindLootExcluded(base, value) then return end
+    local nounKind = grindGearNouns[base:match("([a-z'-]+)$")]
     if value then
-        if grindGearKinds[value.kind] then return value.cost, base end
-    elseif grindGearNouns[base:match("([a-z'-]+)$")] then
+        -- Head, hand, and foot slots also include ordinary clothing.
+        if grindGearKinds[value.kind] or nounKind == value.kind then return value.cost, base end
+    elseif nounKind then
         return -1, base -- Unknown price sorts after known gear and cannot justify a drop.
     end
 end
@@ -2486,11 +2489,9 @@ local function grindLootNext(now)
                     ordinal = ordinal + 1
                     selector = selector or (ordinal == 1 and keyword or ordinal .. " " .. keyword)
                 else
-                    local itemName = grindLootCatalogName(item)
-                    local itemValue = grindLootCatalogValue(itemName)
-                    if hunt.grindDroppedLoot[item] or grindLootExcluded(itemName, itemValue) then
+                    if hunt.grindDroppedLoot[item] or not grindLootValue(item) then
                         if lootKeyword(item, true) == keyword then collision = true end
-                        for word in itemName:gmatch("[a-z][a-z0-9'-]*") do
+                        for word in item:gmatch("[a-z][a-z0-9'-]*") do
                             if word:sub(1, #keyword) == keyword then collision = true; break end
                         end
                     elseif lootKeyword(item, true) == keyword or (" " .. item .. " "):find(" " .. keyword .. " ", 1, true) then

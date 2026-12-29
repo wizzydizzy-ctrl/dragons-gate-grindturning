@@ -233,4 +233,5 @@ return {
     ["weathered black bearskin furs"] = { cost = 10, kind = 2 },
     ["white cloth jerkin"] = { cost = 60, kind = 2 },
     ["worn leather city guardsman armor"] = { cost = 123, kind = 2 },
+    ["ceremonial burnished gold pike"] = { cost = 65, kind = 1 },
 }
