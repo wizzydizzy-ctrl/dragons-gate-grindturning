@@ -2535,6 +2535,7 @@ local function grindLootNext(now)
             end
         end
         add(sharedLootWords and sharedLootWords.pickup[name])
+        for _, word in ipairs(row and row.groundExact or {}) do add(word) end
         add(base)
         for _, word in ipairs(row and row.ground or {}) do
             for full in name:gmatch("[a-z][a-z0-9'-]*") do
