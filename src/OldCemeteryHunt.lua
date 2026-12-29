@@ -280,18 +280,6 @@ local pickupOrder = { "coin", "bag", "pouch", "sack", "box", "coffer", "chest", 
 local containerKeywords = { bag = true, pouch = true, beltpouch = true, sack = true,
     box = true, strongbox = true, coffer = true, chest = true, satchel = true, backpack = true, knapsack = true }
 local grindInventoryLimit = 25
-local grindGearKinds = { [1] = true, [2] = true, [3] = true, [21] = true }
-local grindGearNouns = {
-    armor = true, mail = true, breastplate = true, cuirass = true, hauberk = true, brigandine = true,
-    shield = true, buckler = true, targe = true,
-    helm = 4, helmet = 4, barbuta = 4, coif = 4, gauntlets = 28, vambraces = 28, bracers = 28,
-    greaves = true, pauldrons = true, sabatons = 27,
-    sword = true, blade = true, dagger = true, stiletto = true, spear = true, halberd = true,
-    mace = true, club = true, axe = true, hatchet = true, rapier = true, saber = true,
-    bow = true, crossbow = true, blowgun = true, staff = true, quarterstaff = true, flail = true,
-    ["battle-axe"] = true, claymore = true, scimitar = true, longsword = true, shortsword = true,
-    pike = true, whip = true, scythe = true, maul = true,
-}
 local grindPreservedGear = {
     ["leather mail"] = true, ["soft leather breastplate"] = true, ["bearskin pelt"] = true,
     ["leather buckler"] = true, ["bone shield"] = true, ["copper armor"] = true,
@@ -1648,7 +1636,8 @@ local function scanLoot(line)
         return separator .. article .. " "
     end
     if hunt.grindTurning then
-        items = items:gsub(",?%s+and%s+", "\n"):gsub(",%s+", "\n")
+        items = items:gsub(",%s+and%s+", "\n")
+            :gsub("(%s+and%s+)(%w+)%s+", separate):gsub(",%s+", "\n")
     else
         items = items:gsub("(,?%s+and%s+)(%a+)%s+", separate):gsub("(,%s+)(%a+)%s+", separate)
     end
@@ -1985,6 +1974,8 @@ local function onOutput(line)
         local pickedUp = line:match("^You pick up (.+)%.$") or line:match("^.+ just picked up (.+)%.$")
         local noRoom = line == "No room in your inventory for that object!"
         local tooHeavy = line == "Hmmmph!  That's too heavy to lift right now!"
+        local refusedItem = tooHeavy or line == "Hmmm, it appears to be stuck in place!"
+            or line == "You must stand up first!"
         local missing = line:match('^I see no "(.+)" in the room!$')
         if stripped and stripped:lower():gsub("^%d+%a+%s+", "") == hunt.grindStrip.name then
             hunt.grindStrip.confirmed = true
@@ -2045,7 +2036,7 @@ local function onOutput(line)
             local pending = hunt.pendingGearPickup
             local badWord = missing == pending.keyword or missing == pending.selector
                 or line == "I don't see what you are referring to."
-            if noRoom or tooHeavy or badWord then
+            if noRoom or refusedItem or badWord then
                 if badWord then
                     local misses = hunt.grindLootMisses[pending.name] or {}
                     misses[pending.keyword] = true
@@ -2053,7 +2044,7 @@ local function onOutput(line)
                     if sharedLootWords and sharedLootWords.reject then
                         sharedLootWords.reject("pickup", pending.name, pending.keyword)
                     end
-                elseif tooHeavy then
+                elseif refusedItem then
                     hunt.skippedGear[pending.name] = true
                 end
                 hunt.pendingGearPickup = nil
@@ -2323,14 +2314,6 @@ local function lootNext(now)
     return false
 end
 
-local function grindLootExcluded(name, value)
-    local row = itemSelectors[name]
-    return (value and (value.kind == 17 or value.kind == 18)) or (row and (row.food or row.drink))
-        or name:match("^broken%s+") or name:match("%s+%(broken%)$")
-        or name:match("%f[%a]backpacks?%f[%A]") or name:match("%f[%a]waterskins?$")
-        or name:match("%f[%a]canteens?$") or name:match("%f[%a]potions?$")
-end
-
 local function grindLootCatalogName(name)
     return (name:gsub("^open%s+", ""):gsub("^closed%s+", ""):gsub("^locked%s+", ""))
 end
@@ -2351,15 +2334,9 @@ end
 
 local function grindLootValue(name)
     local base = grindLootCatalogName(name)
+    if base:match("^broken%s+") or base:match("%s+%(broken%)$") then return -1, base end
     local value = grindLootCatalogValue(base)
-    if grindLootExcluded(base, value) then return end
-    local nounKind = grindGearNouns[base:match("([a-z'-]+)$")]
-    if value then
-        -- Head, hand, and foot slots also include ordinary clothing.
-        if grindGearKinds[value.kind] or nounKind == value.kind then return value.cost, base end
-    elseif nounKind then
-        return -1, base -- Unknown price sorts after known gear and cannot justify a drop.
-    end
+    return value and value.cost or -1, base
 end
 
 local function grindDropWord(candidate, inventory)
@@ -2401,7 +2378,7 @@ local function grindMakeSpace(entry, now)
             :gsub("^light%s+", ""):gsub("^heavy%s+", "")
         local value = grindLootCatalogValue(name)
         if not item.equipped and value and value.cost < entry.cost
-            and not grindLootExcluded(name, value) and not containerInfo(name)
+            and not containerInfo(name) and not name:match("^broken%s+")
             and not grindPreservedGear[base] and name ~= hunt.gear.lastArmor and name ~= hunt.gear.lastShield
             and value.kind ~= 10 and value.kind ~= 13 and value.kind ~= 15 and value.kind ~= 16
             and value.kind ~= 19 and value.kind ~= 29 and value.kind ~= 30 and value.kind ~= 39 and value.kind ~= 40 then
@@ -2453,7 +2430,7 @@ local function grindLootNext(now)
         if not seen[name] and not hunt.skippedGear[name] and not hunt.grindDroppedLoot[name] then
             seen[name] = true
             local cost, catalogName = grindLootValue(name)
-            if cost then eligible[#eligible + 1] = { name = name, cost = cost, index = index, catalogName = catalogName } end
+            eligible[#eligible + 1] = { name = name, cost = cost, index = index, catalogName = catalogName }
         end
     end
     table.sort(eligible, function(a, b)
@@ -2467,7 +2444,8 @@ local function grindLootNext(now)
         local candidates, added = {}, {}
         local function add(word)
             if type(word) == "string" and word:match("^[a-z][a-z0-9'-]+$")
-                and word ~= "all" and word ~= "of" and word ~= "and" and word ~= "with"
+                and word ~= "all" and word ~= "everything" and word ~= "anything" and word ~= "any"
+                and word ~= "coin" and word ~= "coins" and word ~= "of" and word ~= "and" and word ~= "with"
                 and not added[word] and not misses[word] and not (sharedLootWords and sharedLootWords.rejected
                     and sharedLootWords.rejected("pickup", name, word)) then
                 added[word], candidates[#candidates + 1] = true, word
@@ -2489,7 +2467,7 @@ local function grindLootNext(now)
                     ordinal = ordinal + 1
                     selector = selector or (ordinal == 1 and keyword or ordinal .. " " .. keyword)
                 else
-                    if hunt.grindDroppedLoot[item] or not grindLootValue(item) then
+                    if hunt.grindDroppedLoot[item] or hunt.skippedGear[item] then
                         if lootKeyword(item, true) == keyword then collision = true end
                         for word in item:gmatch("[a-z][a-z0-9'-]*") do
                             if word:sub(1, #keyword) == keyword then collision = true; break end
