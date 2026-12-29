@@ -61,6 +61,11 @@ if data.DragonGateLootValues then
     if lfs.attributes(path, "mode") == "file" then
         local ok, values = pcall(dofile, path)
         if ok and type(values) == "table" then
+            if name == "GrindTurning" then
+                for item, row in pairs(data.DragonGateLootValues) do
+                    if values[item] == nil then values[item] = row end
+                end
+            end
             data.DragonGateLootValues = values
         else
             package.say("Could not read the local item values. Using the bundled values.")
