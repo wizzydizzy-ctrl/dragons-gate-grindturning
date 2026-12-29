@@ -1,4 +1,4 @@
-local config, data, makeEngine, makeUpdater, makeDigest = ...
+local config, data, makeEngine, makeUpdater, makeDigest, makeStatusBox = ...
 local name = config.name
 local command = name:lower()
 local root = getMudletHomeDir() .. "/DragonGateCombat" .. (config.localData and "Local" or "")
@@ -134,7 +134,7 @@ end
 if data.DragonGateLootWords and not (DGSharedLootWords and DGSharedLootWords.rejected) then
     DGSharedLootWords = data.DragonGateLootWords()
 end
-engine = makeEngine({ name = name, data = data, claim = claim, loadSettings = loadSettings,
+engine = makeEngine({ name = name, data = data, claim = claim, loadSettings = loadSettings, statusBox = makeStatusBox(), version = package.version,
     sharedLootWords = DGSharedLootWords,
     dropSelectors = name == "GrindTurning" and readJSON("drop-selectors.json") or nil,
     saveDropSelectors = name == "GrindTurning" and function(value) return writeJSON("drop-selectors.json", value) end })
@@ -206,7 +206,7 @@ function package.run(action, aliasName)
         return package.setStyle(style, subtype ~= "" and subtype or nil)
     end
 
-    if action == "status" or action == "help" then
+    if action == "help" then
         package.say("Version " .. package.version .. ".")
     end
     if action == "help" then
