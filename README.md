@@ -34,6 +34,8 @@ grindturning update
 grindturning rollback
 ```
 
+This script sets Defensive on characters with verified stance eligibility. The status box shows whether the current character is eligible.
+
 ## What it does
 
 - Turns undead until they are immobilized, then attacks with your selected style if attacks are enabled. With attacks disabled, it continues turning immobilized undead for practice. It tries the first eligible undead and temporarily skips a rejected slot while it checks for a live replacement.

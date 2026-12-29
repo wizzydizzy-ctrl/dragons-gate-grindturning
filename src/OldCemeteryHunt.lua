@@ -54,6 +54,7 @@
 
 local options = ...
 local packaged = type(options) == "table" and options or nil
+local stance = packaged and packaged.stance
 local source = debug.getinfo(1, "S").source
 local file = source:match("^@(.+)")
 local directory = file and (file:match("^(.*[/\\])") or "./")
@@ -3258,6 +3259,8 @@ local function tick()
         if now < hunt.grindAction.deadline and health >= sitBelow and not hunt.recovering then return end
         hunt.grindAction = nil
     end
+    if stance and hunt.grindTurning and hunt.inScope and not hunt.needsLook and not urgentRecovery
+        and stance.step("defensive", now) then return end
     local occupied, groupmates, groupHealerPresent = roomOccupied()
     local withGroup = groupmates and next(groupmates) ~= nil
     if not withGroup and hunt.diagnosisRoster then hunt.diagnosisRoster, hunt.diagnosisJoinPending = nil, {} end
@@ -3834,6 +3837,11 @@ local function showStatusBox(grindCommand)
     rows[#rows + 1] = { "Profile", combatProfiles.describe(class, race, path) }
     local style = wsetStatus():gsub("^wset ", ""):gsub(" %-> ", " / ")
     rows[#rows + 1] = { "Attack style", style }
+    if stance then
+        local current, eligible = stance.status()
+        rows[#rows + 1] = { "Stance eligible", eligible }
+        rows[#rows + 1] = { "Combat stance", current }
+    end
     if grindCommand then
         rows[#rows + 1] = { "Attacking", hunt.grindAttackEnabled }
         rows[#rows + 1] = { "Group combat", hunt.grindGroupEnabled }
@@ -4036,6 +4044,7 @@ local ok, err = pcall(function()
         observeCharacter(trimmed)
         observeCorridors(trimmed)
         observeParty(trimmed)
+        if stance then stance.observe(trimmed) end
         observeRighteousGlobe(trimmed)
         if observeRunes(trimmed) and hunt.running then releaseActionDelay() end
         if hunt.running then onOutput(line) end
@@ -4129,6 +4138,7 @@ local ok, err = pcall(function()
         end
     end)
     addEvent("sysDisconnectionEvent", function()
+        if stance then stance.reset() end
         discardRuneCounts()
         hunt.righteousGlobe = nil
         hunt.party = { followers = {} }
