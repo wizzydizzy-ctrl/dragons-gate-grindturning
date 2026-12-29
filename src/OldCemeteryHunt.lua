@@ -2350,12 +2350,17 @@ end
 local function grindDropWord(candidate, inventory)
     local base = candidate.name
     local misses = hunt.grindDropMisses[base] or {}
+    local row = itemSelectors[base] or {}
+    local knownMisses = row.dropMisses or {}
+    local preferred = row.drop and row.drop[1] or (row.shop and row.shop[1])
+        or (row.ground and row.ground[1])
     local best
     for word in base:gmatch("[a-z][a-z0-9'-]*") do
-        if #word >= 3 and not misses[word] and word ~= "all" and word ~= "your"
+        if #word >= 3 and not misses[word] and not knownMisses[word]
+            and word ~= "all" and word ~= "your"
             and word ~= "the" and word ~= "and" and word ~= "with"
             and word ~= "damaged" and word ~= "worn" and word ~= "broken"
-            and (not best or #word > #best) then
+            and (word == preferred or not best or #word > #best) then
             local unique = true
             for _, other in ipairs(inventory.items) do
                 if other.equipped or other.name ~= base then
@@ -2369,7 +2374,10 @@ local function grindDropWord(candidate, inventory)
                     if not unique then break end
                 end
             end
-            if unique then best = word end
+            if unique then
+                if word == preferred then return word end
+                best = word
+            end
         end
     end
     return best
@@ -2461,20 +2469,23 @@ local function grindLootNext(now)
     for _, entry in ipairs(eligible) do
         local name = entry.name
         local misses = hunt.grindLootMisses[name] or {}
-        local base = objectKeywords[entry.catalogName] or entry.catalogName:match("%f[%a]([a-z][a-z0-9'-]*)$")
+        local row = itemSelectors[name] or itemSelectors[entry.catalogName]
+        local knownMisses = row and row.groundMisses
+        local base = (row and row.ground and row.ground[1]) or objectKeywords[entry.catalogName]
+            or entry.catalogName:match("%f[%a]([a-z][a-z0-9'-]*)$")
         local candidates, added = {}, {}
         local function add(word)
             if type(word) == "string" and word:match("^[a-z][a-z0-9'-]+$")
                 and word ~= "all" and word ~= "everything" and word ~= "anything" and word ~= "any"
                 and word ~= "coin" and word ~= "coins" and word ~= "of" and word ~= "and" and word ~= "with"
-                and not added[word] and not misses[word] and not (sharedLootWords and sharedLootWords.rejected
+                and not added[word] and not misses[word] and not (knownMisses and knownMisses[word])
+                and not (sharedLootWords and sharedLootWords.rejected
                     and sharedLootWords.rejected("pickup", name, word)) then
                 added[word], candidates[#candidates + 1] = true, word
             end
         end
         add(sharedLootWords and sharedLootWords.pickup[name])
         add(base)
-        local row = itemSelectors[name] or itemSelectors[entry.catalogName]
         for _, word in ipairs(row and row.ground or {}) do
             for full in name:gmatch("[a-z][a-z0-9'-]*") do
                 if full:sub(1, #word) == word then add(full) end
