@@ -1853,6 +1853,7 @@ local function observeGrindInventory(line)
             elseif hunt.grindInventory then
                 table.remove(hunt.grindInventory.items, work.index)
                 hunt.grindInventory.count = hunt.grindInventory.count - 1
+                hunt.grindInventory.upgrade = work.target
                 hunt.gearInventoryFull = false
                 hunt.groundGear[#hunt.groundGear + 1] = name
             end
@@ -2021,6 +2022,7 @@ local function onOutput(line)
                     if hunt.grindInventory then
                         local inventory = hunt.grindInventory
                         inventory.count = inventory.count + 1
+                        inventory.upgrade = nil
                         inventory.items[#inventory.items + 1] = { name = name }
                     end
                     if name ~= pending.name then
@@ -2377,7 +2379,19 @@ local function grindMakeSpace(entry, now)
     local inventory = hunt.grindInventory
     local limit = hunt.grindInventoryLimit or grindInventoryLimit
     local needed = inventory.count - limit + 2
-    if needed <= 0 then return "ready" end
+    if needed <= 0 then
+        if inventory.upgrade == entry.name then return "ready" end
+        local cheapest
+        for _, item in ipairs(inventory.items) do
+            if not item.equipped then
+                local _, _, _, backpack = containerInfo(item.name)
+                local value = not backpack and grindLootCatalogValue(item.name)
+                if value and (not cheapest or value.cost < cheapest) then cheapest = value.cost end
+            end
+        end
+        if not cheapest or entry.cost >= cheapest then return "ready" end
+        return
+    end
     local candidates = {}
     for index, item in ipairs(inventory.items) do
         local name = item.name
@@ -2399,7 +2413,7 @@ local function grindMakeSpace(entry, now)
     end)
     if #candidates < needed then return end
     local cheapest = candidates[1]
-    cheapest.kind, cheapest.deadline = "drop", now + 8
+    cheapest.kind, cheapest.deadline, cheapest.target = "drop", now + 8, entry.name
     hunt.grindLootWork = cheapest
     hunt.sendingGrindLoot = true
     issue("drop " .. cheapest.word, 1, "loot drop")
@@ -2502,7 +2516,7 @@ local function grindLootNext(now)
                     hunt.sendingGrindLoot = nil
                     return true
                 end
-                -- Lower-priced entries cannot replace gear this entry could not.
+                -- Lower-priced entries cannot meet a value check this entry failed.
                 return false
             end
         end
