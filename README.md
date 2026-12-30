@@ -72,6 +72,8 @@ Known failed words are skipped in later sessions. Capacity, weight, and merchant
 
 When Item Tools is installed in the same Mudlet profile, GrindTurning reads its loot keywords and values. Run `getall update` to refresh the shared catalog. GrindTurning also includes a fallback catalog for profiles without Item Tools.
 
+With [Dragon’s Gate Core](https://github.com/wizzydizzy-ctrl/dragons-gate-core) installed, `dgcore status` includes this package and `dgcore update` updates it along with the other installed automations.
+
 ## Build from source
 
 ```bash
