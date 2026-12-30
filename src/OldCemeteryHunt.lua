@@ -1498,6 +1498,10 @@ local function groundLootName(description)
     return (groundItemName(description):gsub("^open%s+", ""):gsub("^closed%s+", ""))
 end
 
+function hunt.inWetBar()
+    return hunt.room == 1776 or hunt.roomTitle == "Haunted House, Wet Bar"
+end
+
 local function containerInfo(description)
     local name = groundItemName(description):gsub("^your%s+", "")
     local state
@@ -2611,8 +2615,10 @@ local function grindLootNext(now)
     end
     if not hunt.grindItemsEnabled or hunt.grindLootBlocked then return false end
     local eligible, seen = {}, {}
+    local inWetBar = hunt.inWetBar()
     for index, name in ipairs(hunt.groundGear) do
-        if not seen[name] and not hunt.skippedGear[name] and not hunt.grindDroppedLoot[name] then
+        if not (inWetBar and (name == "bar" or name == "wet bar"))
+            and not seen[name] and not hunt.skippedGear[name] and not hunt.grindDroppedLoot[name] then
             seen[name] = true
             local cost, catalogName = grindLootValue(name)
             eligible[#eligible + 1] = { name = name, cost = cost, index = index, catalogName = catalogName }
@@ -2632,6 +2638,7 @@ local function grindLootNext(now)
         local candidates, added = {}, {}
         local function add(word)
             if type(word) == "string" and word:match("^[a-z][a-z0-9'-]+$")
+                and not (inWetBar and (("bar"):sub(1, #word) == word or ("wet"):sub(1, #word) == word))
                 and word ~= "all" and word ~= "everything" and word ~= "anything" and word ~= "any"
                 and word ~= "coin" and word ~= "coins" and word ~= "of" and word ~= "and" and word ~= "with"
                 and not added[word] and not misses[word] and not (knownMisses and knownMisses[word])
