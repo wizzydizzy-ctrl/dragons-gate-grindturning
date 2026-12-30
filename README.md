@@ -21,6 +21,8 @@ The same line installs GrindTurning on a fresh profile, upgrades the older local
 
 ## Commands
 
+After the script name, use a unique prefix of at least three letters or a singular or plural form. For example, try `grindturning att off` or `grindturning loo item on`. Ambiguous prefixes list the available choices.
+
 Type `grindturning` to start or stop. Use `grindturning status` to check the session. Explicit `start` and `stop` commands also work.
 
 ```text

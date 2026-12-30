@@ -1,4 +1,4 @@
-local config, data, makeEngine, makeUpdater, makeDigest, makeStatusBox, makeStance = ...
+local config, data, makeEngine, makeUpdater, makeDigest, makeStatusBox, makeStance, makeAbbreviations = ...
 local name = config.name
 local command = name:lower()
 local root = getMudletHomeDir() .. "/DragonGateCombat" .. (config.localData and "Local" or "")
@@ -177,8 +177,14 @@ end
 function package.previous() return readJSON("previous.json") end
 local updater = makeUpdater(package, digest)
 
+local abbreviate = makeAbbreviations()
+local styles = "auto status/stats claws bite weapon spells ma brawl missile"
+
 function package.setStyle(style, subtype)
     loadSettings()
+    local problem
+    style, problem = abbreviate(style, styles)
+    if problem then return package.say(problem) end
     engine.setWset(style, subtype)
     if style ~= "status" then saveSettings() end
 end
@@ -194,8 +200,19 @@ function package.adoptSettings(legacy)
     saveSettings()
 end
 
+local switches = "on off"
+local commands = "start stop status/stats help check update rollback wset attack/attacking brawling/brawl group share "
+    .. "loot/looting coins items strip/stripping healroom"
+local arguments = {
+    wset = styles, loot = { "coins items on off", { coins = switches, items = switches } },
+    attack = switches, brawling = switches, group = switches, share = "on off status/stats",
+    coins = switches, items = switches, strip = switches, healroom = switches,
+}
+
 function package.run(action, aliasName)
-    action = (action or ""):match("^%s*(.-)%s*$"):lower()
+    local problem
+    action, problem = abbreviate(action, commands, arguments)
+    if problem then return package.say(problem) end
     if config.localData and (action == "check" or action == "update" or action == "rollback") then
         return package.say("This local build uses your development catalogs. Install the public package for GitHub updates.")
     end
@@ -228,6 +245,7 @@ function package.dispose()
     suite.entries[name] = nil
     if not suite.entries.TheHunt and not suite.entries.GrindTurning then
         if suite.styleAlias then killAlias(suite.styleAlias); suite.styleAlias = nil end
+        suite.styleAbbreviations = nil
         if suite.pausedWset then enableAlias("set weapon type"); suite.pausedWset = nil end
     end
 end
@@ -238,14 +256,16 @@ uninstallHandler = registerAnonymousEventHandler("sysUninstallPackage", function
 end)
 
 function suite.ensureStyleAlias()
-    if suite.styleAlias or not (suite.entries.TheHunt or suite.entries.GrindTurning)
+    if (suite.styleAlias and suite.styleAbbreviations) or not (suite.entries.TheHunt or suite.entries.GrindTurning)
         or (OldCemeteryHunt and OldCemeteryHunt.wsetAlias) then return end
+    if suite.styleAlias then killAlias(suite.styleAlias) end
+    suite.styleAbbreviations = true
     if isActive("set weapon type", "alias") > 0 then
         disableAlias("set weapon type")
         suite.pausedWset = true
     end
     suite.styleAlias = tempAlias(
-        [[(?i)^wset[ \t]+(auto|status|claws?|bite|weapon|spells?|ma|brawl|missile)(?:[ \t]+([a-z0-9_-]+))?[ \t]*$]],
+        [[(?i)^wset[ \t]+(missiless|missiles|weaponss|brawlss|missile|missils|spellss|statuss|weapons|autoss|bitess|brawls|clawss|missil|missis|spells|statss|status|weapon|weapos|autos|bites|brawl|braws|claws|missi|misss|spell|spels|stats|statu|weapo|weaps|auto|auts|bite|bits|bras|braw|clas|claw|mass|miss|spel|spes|stas|stat|weap|weas|aut|bit|bra|cla|mas|mis|spe|sta|wea|ma)(?:[ \t]+([a-z0-9_-]+))?[ \t]*$]],
         function()
             local hunt, turning = suite.entries.TheHunt, suite.entries.GrindTurning
             local active = turning and turning.isRunning() and turning or hunt or turning
