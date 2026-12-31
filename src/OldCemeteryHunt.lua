@@ -24,7 +24,7 @@
 -- With attacks off, GrindTurning keeps turning immobilized undead.
 -- With a shield readied, GrindTurning can punch once to switch to brawling when OR is above 6.
 -- GrindTurning trains with other players present and skips Righteous Globe.
--- GrindTurning picks up silver in skeleton rooms and Wet Bar loot worth 80 silver or more at base cost.
+-- GrindTurning collects coins separately. Use grindturning mincost to check the minimum item cost.
 -- Turn Undead defaults to on for clerics. Other classes attack undead directly.
 -- Grave robbers are living and use the selected attack style.
 -- Skip collared pets and any target whose command keyword could select a pet.
@@ -111,6 +111,7 @@ local hunt = { events = {}, paused = {}, wsetMode = savedWset, wsetWeaponType = 
     grindAttackEnabled = not previousHunt or previousHunt.grindAttackEnabled ~= false,
     grindBrawlingEnabled = not previousHunt or previousHunt.grindBrawlingEnabled ~= false,
     grindStripEnabled = grindStripEnabled,
+    grindMinCost = 0,
     grindHealRoomEnabled = previousHunt and previousHunt.grindHealRoomEnabled == true or false,
     party = previousHunt and previousHunt.party or { followers = {} },
     righteousGlobe = previousHunt and previousHunt.righteousGlobe }
@@ -2469,6 +2470,19 @@ local function grindLootValue(name)
     return value and value.cost or -1, base
 end
 
+-- Rurik declined these exact items. In particular, the smooth handled wooden
+-- torch sells even though the plain wooden torch has no resale value.
+function hunt.grindExcludedLoot(name)
+    local base = grindLootCatalogName(name):gsub("^damaged%s+", ""):gsub("^broken%s+", "")
+        :gsub("^half%-eaten ", ""):gsub("^partially eaten ", "")
+    if base == "wooden torch" or base == "cold cherry tart" or base == "fresh baked apple pie"
+        or base == "large red pewter tankard of hithual ale" then return true end
+    local row = itemSelectors[base]
+    if row and (row.food or row.drink) then return true end
+    local info = grindLootCatalogValue(base)
+    return info and (info.kind == 17 or info.kind == 18)
+end
+
 local function grindDropWord(candidate, inventory)
     local base = candidate.name
     local misses = hunt.grindDropMisses[base] or {}
@@ -2479,11 +2493,17 @@ local function grindDropWord(candidate, inventory)
     local preferred = (type(learned) == "table" and learned.word) or (row.drop and row.drop[1])
         or (sharedLootWords and sharedLootWords.sale[base]) or (row.shop and row.shop[1])
         or (row.ground and row.ground[1])
+    if base == "thin lacquered cherry bo staff" and not (type(learned) == "table" and learned.word) then
+        preferred = "bo"
+    end
     local best
     local confirmed = type(learned) == "table" and learned.word or (row.drop and row.drop[1])
         or (sharedLootWords and sharedLootWords.sale[base])
     for word in base:gmatch("[a-z][a-z0-9'-]*") do
-        if #word >= 3 and not misses[word] and not knownMisses[word] and not savedMisses[word]
+        -- A bo is a complete weapon name. Keep the prefix collision check
+        -- against every other carried and equipped item, including bone gear.
+        if (#word >= 3 or (word == "bo" and base == "thin lacquered cherry bo staff"))
+            and not misses[word] and not knownMisses[word] and not savedMisses[word]
             and word ~= "all" and word ~= "your"
             and word ~= "the" and word ~= "and" and word ~= "with"
             and word ~= "damaged" and word ~= "worn" and word ~= "broken"
@@ -2541,6 +2561,7 @@ local function grindMakeSpace(entry, now)
     local cheapest = candidates[1]
     if hunt.grindDropMisses[cheapest.name] then
         for _, candidate in ipairs(candidates) do
+            if candidate.cost > cheapest.cost then break end
             if candidate.confirmed then cheapest = candidate; break end
         end
     end
@@ -2621,14 +2642,20 @@ local function grindLootNext(now)
         hunt.skippedGear[pendingGear.name], hunt.pendingGearPickup = true, nil
     end
     if not hunt.grindItemsEnabled or hunt.grindLootBlocked then return false end
-    local eligible, seen = {}, {}
+    local eligible, seen, excluded = {}, {}, {}
     local inWetBar = hunt.inWetBar()
+    local minimum = (inWetBar or hunt.skeletonRoom) and hunt.grindMinCost or 0
     for index, name in ipairs(hunt.groundGear) do
-        if not (inWetBar and (name == "bar" or name == "wet bar"))
-            and not seen[name] and not hunt.skippedGear[name] and not hunt.grindDroppedLoot[name] then
+        if not seen[name] and not hunt.skippedGear[name] and not hunt.grindDroppedLoot[name] then
             seen[name] = true
             local cost, catalogName = grindLootValue(name)
-            eligible[#eligible + 1] = { name = name, cost = cost, index = index, catalogName = catalogName }
+            if (inWetBar and (name == "bar" or name == "wet bar")) or hunt.grindExcludedLoot(name)
+                or (minimum > 0 and cost < minimum) then
+                -- Keep this item in the room list for selector and ordinal checks.
+                excluded[name] = true
+            else
+                eligible[#eligible + 1] = { name = name, cost = cost, index = index, catalogName = catalogName }
+            end
         end
     end
     table.sort(eligible, function(a, b)
@@ -2670,7 +2697,7 @@ local function grindLootNext(now)
                     ordinal = ordinal + 1
                     selector = selector or (ordinal == 1 and keyword or ordinal .. " " .. keyword)
                 else
-                    if hunt.grindDroppedLoot[item] or hunt.skippedGear[item] then
+                    if excluded[item] or hunt.grindDroppedLoot[item] or hunt.skippedGear[item] then
                         if lootKeyword(item, true) == keyword then collision = true end
                         for word in item:gmatch("[a-z][a-z0-9'-]*") do
                             if word:sub(1, #keyword) == keyword then collision = true; break end
@@ -3875,6 +3902,7 @@ local function showStatusBox(grindCommand)
         rows[#rows + 1] = { "Corpse stripping", hunt.grindStripEnabled }
         rows[#rows + 1] = { "Coin pickup", hunt.grindCoinsEnabled }
         rows[#rows + 1] = { "Item pickup", hunt.grindItemsEnabled }
+        rows[#rows + 1] = { "Skeleton minimum", hunt.grindMinCost > 0 and hunt.grindMinCost .. " silver" or "Off" }
         rows[#rows + 1] = { "Shield brawling", hunt.grindBrawlingEnabled }
         rows[#rows + 1] = { "Room healing", hunt.grindHealRoomEnabled }
         if active and hunt.grindBrawlingEnabled then
@@ -3911,6 +3939,18 @@ function hunt.command(action, commandName)
         action = hunt.running and hunt.grindTurning == grindCommand and "stop" or "start"
     end
     local command, value = action:match("^(%S+) ?(.*)$")
+    if grindCommand and command == "mincost" then
+        if value ~= "" then
+            local minimum = value == "off" and 0 or tonumber(value:match("^%d+$") or "")
+            if not minimum or minimum == math.huge then
+                return message("Use grindturning mincost NUMBER or grindturning mincost off.", "GrindTurning")
+            end
+            if minimum < hunt.grindMinCost and hunt.running and hunt.grindItemsEnabled then hunt.needsLook = true end
+            hunt.grindMinCost = minimum
+        end
+        local minimum = hunt.grindMinCost > 0 and hunt.grindMinCost .. " silver base cost" or "off"
+        return message("Skeleton loot minimum is " .. minimum .. ". Trading Post exclusions stay on.", "GrindTurning")
+    end
     local combinedLootCommand = command == "loot" or command == "looting"
     if combinedLootCommand then
         local category, setting = value:match("^(%S+) ?(.*)$")
@@ -3927,7 +3967,7 @@ function hunt.command(action, commandName)
         if grindCommand then
             message("grindturning toggles the session. Explicit commands: start, stop, status, help.\n"
                 .. "Toggles: attack, brawling, group, loot coins, loot items, strip, healroom. Add on or off to set a toggle.\n"
-                .. "Use wset to select the attack style.", "GrindTurning")
+                .. "Use grindturning mincost NUMBER or off for skeleton loot. Use wset to select the attack style.", "GrindTurning")
         else
             message("thehunt toggles the session. Explicit commands: start, stop, status, help.\n"
                 .. "Toggles: turn, walking, nest, group, share, loot coins, loot items. Add on or off to set a toggle.\n"
@@ -3955,7 +3995,7 @@ function hunt.command(action, commandName)
             grindCommand and "GrindTurning" or "TheHunt")
     elseif (grindCommand and action ~= "status" and action ~= "stop" and command ~= "share" and not validToggle)
         or (hunt.grindTurning and (command == "turn" or command == "walking" or command == "walk" or command == "targets" or command == "nest")) then
-        message("Use grindturning start, stop, status, attack, brawling, group, share, loot coins, loot items, strip, or healroom. Use wset to select the attack style.")
+        message("Use grindturning start, stop, status, attack, brawling, group, share, loot coins, loot items, mincost, strip, or healroom. Use wset to select the attack style.")
     elseif validToggle then
         if not toggle.available or toggle.available() then
             local enabled = value == "on" or (value == "" and not hunt[toggle.field])

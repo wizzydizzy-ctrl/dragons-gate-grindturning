@@ -30,6 +30,9 @@ grindturning
 grindturning start
 grindturning stop
 grindturning status
+grindturning mincost
+grindturning mincost 35
+grindturning mincost off
 grindturning help
 grindturning check
 grindturning update
@@ -37,6 +40,14 @@ grindturning rollback
 ```
 
 This script sets Defensive on characters with verified stance eligibility. The status box shows whether the current character is eligible.
+
+## Skeleton loot
+
+Use `grindturning mincost 35` to collect items with a **base cost of at least 35 silver** in the Wet Bar or a room with skeletons. The threshold uses the catalog cost before the shop's resale discount. A positive minimum skips unpriced and broken items. Coins and corpse stripping have independent settings.
+
+Use `grindturning mincost` to check the setting or `grindturning mincost off` to clear it. The setting is saved with the character's race, class and specialization. It starts off. Changing the minimum leaves carried items alone.
+
+GrindTurning skips food, drinks and the plain wooden torch even when the minimum is off. Rurik declined the fresh baked apple pie, cold cherry tart, large red pewter tankard of Hithual ale and plain wooden torch. The smooth handled wooden torch, round applewood buckler and slick hardened snakeskin helm can sell and remain eligible.
 
 ## What it does
 
@@ -47,7 +58,7 @@ This script sets Defensive on characters with verified stance eligibility. The s
 - Starts casting Vigor on yourself below 20% fatigue. It continues until you are within 18 fatigue of maximum. Once recovery starts, it finishes pending corpse and coin work, then prioritizes Vigor over optional item pickup and turning. A confirmed cast and fatigue gain let the next cast follow the game’s roundtime.
 - Can train with other players present. For skeletons, corpse stripping, silver pickup, and supported item pickup have independent controls. It collects silver reported by a confirmed strip as soon as roundtime clears. If someone else picks up coins, it refreshes the room before selecting any remaining stacks.
 - With `grindturning healroom on`, diagnose the room after the coin sweep when another player is present, then cast `invoke 1 at <name>` up to twice per player who is pale or worse before returning to the next action. It also checks once when enabled if another player is present, even if the room has no coins. Prepare a healing spell in slot 1, keep the weapon hand free, and carry its runes. Room healing is off by default and does not require a group.
-- With item pickup enabled, collects loose items in the current room, highest known base cost first. With room for another item, it continues down the list. Unpriced and broken loot comes last and is picked up if there is room. Once a pickup would use the reserved slot, a ground item has to be worth more than each item it would replace. It counts equipped and carried items toward a working limit of 25 and keeps one slot open. At 25, it drops the cheapest eligible carried item first, waits for confirmation, then drops the next cheapest before taking a more valuable item. At 24, it drops one. Equipped gear, carried backpacks and containers, recognized spares, and supplies such as runes and ammunition are protected. GrindTurning leaves its discarded items on the ground for the rest of the room visit. It remembers confirmed drop selectors and selector failures across sessions. Additional item values can go in `DragonGateCombat/LocalCatalogs/DragonGateLootValues.lua`.
+- With item pickup enabled, collects loose items in the current room, highest known base cost first. With room for another item, it continues down the list. With the minimum off, unpriced and broken loot comes last and is only picked up if there is room. Once a pickup would use the reserved slot, a ground item has to be worth more than each item it would replace. It counts equipped and carried items toward a working limit of 25 and keeps one slot open. At 25, it drops the cheapest eligible carried item first, waits for confirmation, then drops the next cheapest before taking a more valuable item. At 24, it drops one. Equipped gear, carried backpacks and containers, recognized spares, and supplies such as runes and ammunition are protected. GrindTurning leaves its discarded items on the ground for the rest of the room visit. It remembers confirmed drop selectors and selector failures across sessions. Additional item values can go in `DragonGateCombat/LocalCatalogs/DragonGateLootValues.lua`.
 - Stows broken armor, mail, shields, bucklers, and similar protective gear in an accessible backpack, then equips an intact spare from your inventory or backpack. It verifies the equipped item before resuming and gives urgent healing priority.
 - Retries an incomplete room view once and shows the wait in `grindturning status`. Uses GMCP position and game text to verify sitting and standing. If a recovery reply goes missing, it checks posture or HP before retrying.
 - Reuses a recent DGHUD rune report for the current character and deducts weaves after confirmed casts. It refreshes near the Vigor minimum, on an insufficient-runes response, or when the report expires. GrindTurning can still use the last confirmed Vigor weave.
@@ -78,6 +89,7 @@ With [Dragon’s Gate Core](https://github.com/wizzydizzy-ctrl/dragons-gate-core
 
 ```bash
 python3 build.py GrindTurning 0.1.0 --output dist
+python3 tests/run.py dist/GrindTurning.mpackage
 ```
 
 Attach both `.mpackage` files and `manifest.json` to the GitHub Release with tag `v0.1.0`.

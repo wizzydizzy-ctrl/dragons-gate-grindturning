@@ -105,7 +105,7 @@ local savedFields = {
     coinsEnabled = "boolean", itemsEnabled = "boolean",
     grindGroupEnabled = "boolean", grindAttackEnabled = "boolean", grindBrawlingEnabled = "boolean",
     grindStripEnabled = "boolean", grindCoinsEnabled = "boolean", grindItemsEnabled = "boolean",
-    grindHealRoomEnabled = "boolean",
+    grindHealRoomEnabled = "boolean", grindMinCost = "number",
 }
 local defaults = {}
 local settingsKey
@@ -226,7 +226,7 @@ end
 
 local switches = "on off"
 local commands = "start stop status/stats help check update rollback wset attack/attacking brawling/brawl group share "
-    .. "loot/looting coins items strip/stripping healroom"
+    .. "loot/looting coins items strip/stripping healroom mincost"
 local arguments = {
     wset = styles, loot = { "coins items on off", { coins = switches, items = switches } },
     attack = switches, brawling = switches, group = switches, share = "on off status/stats",
@@ -256,7 +256,8 @@ function package.run(action, aliasName)
     if name == "GrindShield" then return engine.command(action) end
     loadSettings()
     engine.command(action, aliasName == "cemhunt" and "cemhunt" or command)
-    if action ~= "" and action ~= "status" and action ~= "help" and action ~= "start" and action ~= "stop" then
+    if action ~= "" and action ~= "status" and action ~= "help" and action ~= "start" and action ~= "stop"
+        and action ~= "mincost" then
         saveSettings()
     end
 end
