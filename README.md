@@ -81,7 +81,7 @@ Known failed words are skipped in later sessions. Capacity, weight, and merchant
 
 `check` reports the installed and available versions. Run `update` while the script is running or stopped. The script continues while Mudlet verifies the download, pauses while Mudlet installs it, and resumes if it was still running when the swap began. If installation fails, Mudlet attempts to restore the previous verified release and resume it. Stop the script before running `rollback` to switch to the previous saved release. Updates are manual.
 
-When Item Tools is installed in the same Mudlet profile, GrindTurning reads its loot keywords and values. Run `getall update` to refresh the shared catalog. GrindTurning also includes a fallback catalog for profiles without Item Tools.
+GrindTurning reads shared item keywords and base costs in silver from DGCore. Use `dgcore update` to refresh both. Without Core, it falls back to Item Tools or bundled data.
 
 With [Dragon’s Gate Core](https://github.com/wizzydizzy-ctrl/dragons-gate-core) installed, `dgcore status` includes this package and `dgcore update` updates it along with the other installed automations.
 

@@ -418,7 +418,10 @@ end
 local function observeCharacter(line)
     local level = line:match("^%*?Spellcasting%s+%d+%s+(%d+)$")
     local trained = line == "There you are given advanced instruction in the Spellcasting skill until your return."
-    local lookingAtSelf = line:match("^You are %S+ .-stage Dragon%.")
+    if line:find("You are ", 1, true) then
+        line = line:gsub("^%[%d+%] %d+/%d+ hp, %d+/%d+ ftg%s*>%s*", ""):gsub("^>%s*", "")
+    end
+    local lookingAtSelf = line:match("^You are %S+ .-stage,?%s+[%a ',-]-Dragon%.")
     local deity = line:match("^You are an? .- follower of (.-)%.$")
         or (line == "You have not yet dedicated to a deity." and "none")
     if not level and not trained and not lookingAtSelf and not deity then return end

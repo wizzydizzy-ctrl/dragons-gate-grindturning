@@ -78,11 +78,13 @@ end
 
 if data.DragonGateLootValues and not config.localData then
     local function sharedLootTable(field, fallback)
-        return setmetatable({}, { __index = function(_, item)
+        local legacy = setmetatable({}, { __index = function(_, item)
             local catalog = DGItemTools and DGItemTools.lootCatalog
             return catalog and catalog[field][item] or fallback[item]
         end })
+        return coreClient.loot(field, legacy)
     end
+    data.DragonGateObjectCatalog = coreClient.loot("keywords", data.DragonGateObjectCatalog)
     data.DragonGateItemSelectors = sharedLootTable("selectors", data.DragonGateItemSelectors)
     data.DragonGateLootValues = sharedLootTable("values", data.DragonGateLootValues)
 end

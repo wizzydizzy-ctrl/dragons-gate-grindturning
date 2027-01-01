@@ -140,9 +140,14 @@ command("stop")
 start("35","An old leather saddle is here.")
 expect("inventory")
 inventory(24,"thin lacquered cherry bo staff","bone shield")
-expect("drop lacquered")
-line('You have no "lacquered" in your inventory!')
-expect("drop cherry")
+if DGCore and DGCore.modules.lootCatalog then
+ -- Both alternative words are confirmed misses. "bo" could also select the shield.
+ expect("turn skeleton")
+else
+ expect("drop lacquered")
+ line('You have no "lacquered" in your inventory!')
+ expect("drop cherry")
+end
 command("stop")
 start("35","A round applewood buckler is here.")
 expect("inventory")
