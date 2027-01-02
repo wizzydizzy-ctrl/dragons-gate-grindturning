@@ -2617,6 +2617,12 @@ local function grindDropWord(candidate, inventory, packingMisses)
                 local exception = exceptions and exceptions[other.name] and itemSelectors[other.name]
                 local excepted = exception and exception.drop and exception.drop[1]
                     and exception.drop[1] ~= word and not other.equipped
+                -- The equipped snakeskin helm uses its own noun. Keep the
+                -- prefix check for other snakeskin items.
+                if packingMisses and word == "snake" and base == "crude hand-carved ebony snake figurine"
+                    and other.name == "slick hardened snakeskin helm" and other.equipped then
+                    excepted = true
+                end
                 if other.equipped or other.name ~= base then
                     local known = grindDropSelectors[other.name]
                     if (type(known) == "table" and known.word == word)
@@ -2626,7 +2632,7 @@ local function grindDropWord(candidate, inventory, packingMisses)
                         break
                     end
                 end
-                if other.equipped or (other.name ~= base and not excepted) then
+                if not excepted and (other.equipped or other.name ~= base) then
                     if lootKeyword(other.name, true) == word then
                         unique = false
                     end

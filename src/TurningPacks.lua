@@ -170,7 +170,7 @@ return function(hunt, send, say, release, inventory, selector)
             local picked = s.picked[name] and counts[name]==1 and hunt.tripPickups[row.name]
             if (starting or picked) and not row.equipped and not row.broken
                 and not s.personal[name] then
-                local word = selector(row, report, s.misses[name])
+                local word = selector(row, report, s.misses[name] or {})
                 if word then
                     for position = #destinations, 1, -1 do
                         local job = destinations[position]
