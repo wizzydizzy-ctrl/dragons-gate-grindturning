@@ -8,7 +8,7 @@ from xml.etree import ElementTree
 from zipfile import ZipFile
 
 
-def main(archive, core=None):
+def main(archive, core=None, items=None):
     with ZipFile(archive) as package:
         root = ElementTree.fromstring(package.read("GrindTurning.xml"))
         script = root.findtext(".//Script/script")
@@ -22,8 +22,17 @@ def main(archive, core=None):
         runtime = Path(profile) / "GrindTurning.lua"
         runtime.write_text(script, encoding="utf-8")
         (Path(profile) / "DragonGateCombat" / "GrindTurning").mkdir(parents=True)
-        subprocess.run([os.environ.get("LUA", "lua"), Path(__file__).with_name("loot.lua"),
-                        runtime, profile], check=True)
+        tests = Path(__file__).parent
+        lua = os.environ.get("LUA", "lua")
+        subprocess.run([lua, tests / "loot.lua", runtime, profile], check=True)
+        if items:
+            with ZipFile(items) as package:
+                xml = ElementTree.fromstring(package.read("DragonGateItemTools.xml"))
+            tools = Path(profile) / "DragonGateItemTools.lua"
+            tools.write_text(xml.findtext(".//Script/script"), encoding="utf-8")
+            (Path(profile) / "DragonGateItemToolsData").mkdir()
+            (Path(profile) / "DragonGateCoreData").mkdir(exist_ok=True)
+            subprocess.run([lua, tests / "loot.lua", runtime, profile, tools, tests / "trip.lua"], check=True)
 
 
 if __name__ == "__main__":

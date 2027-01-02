@@ -112,6 +112,7 @@ local hunt = { events = {}, paused = {}, wsetMode = savedWset, wsetWeaponType = 
     grindBrawlingEnabled = not previousHunt or previousHunt.grindBrawlingEnabled ~= false,
     grindStripEnabled = grindStripEnabled,
     grindMinCost = 0,
+    grindRenewEnabled = false,
     grindHealRoomEnabled = previousHunt and previousHunt.grindHealRoomEnabled == true or false,
     party = previousHunt and previousHunt.party or { followers = {} },
     righteousGlobe = previousHunt and previousHunt.righteousGlobe }
@@ -619,6 +620,10 @@ local function observeRunes(line)
             hunt.runeReport = nil
             if report.rows then
                 saveRuneCounts(name, report.counts)
+                if hunt.trip and hunt.trip.active() and normalized(hunt.character) == name
+                    and line == "You may use the following modifier runes upon them..." then
+                    hunt.trip.report(report.counts)
+                end
                 return hunt.lastAction == "runes"
             end
             return
@@ -642,6 +647,7 @@ local function observeRunes(line)
                 if count then
                     local remaining = math.max(0, count - 1)
                     hunt.runeCounts[rune] = remaining
+                    if rune == "vigor" and remaining == 0 then hunt.checkEmptyVigor = true end
                     if hunt.grindTurning and cast.kind == "vigor" and count > 0 and remaining <= 2 then
                         hunt.runeRefreshNeeded = true
                     end
@@ -651,6 +657,7 @@ local function observeRunes(line)
         hunt.pendingRuneCast = nil
     elseif line == "You don't have the required runes or charges left to invoke this combination!" then
         invalidateRunes()
+        if cast.kind == "vigor" then hunt.checkEmptyVigor = true end
         hunt.pendingRuneCast = nil
         hunt.runeBlockedUntil[cast.record] = getEpoch() + settings.runeRefreshInterval
         if cast.groupmate then
@@ -1128,6 +1135,7 @@ end
 
 local function onRoomChange()
     if not hunt.running then return end
+    if hunt.trip and hunt.trip.active() then return hunt.trip.roomChanged() end
     local id = roomId()
     if id == hunt.room then return end
     hunt.sharedRoom = nil
@@ -2102,6 +2110,12 @@ local function onOutput(line)
             end
         end
 
+        if next(hunt.tripPickups) then
+            local removed = line:match("^You drop (.+)%.$") or line:match("^You place (.+) within .+%.$")
+                or line:match("^You give (.+) to .+%.$") or line:match("^The merchant hands you .+ for (.+)%.$")
+                or line:match("^You throw (.+)%.$")
+            if removed then hunt.tripPickups[groundLootName(removed:gsub("^your%s+", ""))] = nil end
+        end
         if (line:match("^You drop .+%.$") and not line:match("^You drop your bandages"))
             or line:match("^You place .+ within .+%.$") or line:match("^You give .+ to .+%.$")
             or line:lower():match("%f[%a]the merchant hands you .+ for .+%.$") then
@@ -2147,6 +2161,7 @@ local function onOutput(line)
                         inventory.count = inventory.count + 1
                         inventory.items[#inventory.items + 1] = { name = name }
                     end
+                    if name == pending.name then hunt.tripPickups[name] = true end
                     if name ~= pending.name then
                         local misses = hunt.grindLootMisses[pending.name] or {}
                         misses[pending.keyword] = true
@@ -2329,6 +2344,7 @@ end
 function hunt.stop(reason)
     if not hunt.running then return end
     hunt.running = false
+    if hunt.trip then hunt.trip.cancel() end
     hunt.grindTurning = false
     hunt.sharedRoom, hunt.shareAll = nil, false
     if hunt.timer then killTimer(hunt.timer) end
@@ -3220,6 +3236,50 @@ local function attackNext(readied)
     issue(verb .. " " .. hunt.target, 4.5, "attack", hunt.targetIdentity)
 end
 
+if packaged and packaged.data.WetBarTrip then
+    hunt.trip = packaged.data.WetBarTrip({
+        owner = packaged.owner, room = roomId, say = message, stop = hunt.stop,
+        canTurn = function() return hunt.canTurn end,
+        ready = function(now) return now >= math.max(hunt.readyAt, hunt.gmcpReadyAt, hunt.textReadyAt) end,
+        pickups = function() return hunt.tripPickups end,
+        depart = function()
+            setTarget(nil)
+            hunt.grindVigor, hunt.pendingRuneCast, hunt.recovering, hunt.recoveryHealth = nil, nil, false, nil
+        end,
+        refresh = function(counts)
+            saveRuneCounts(normalized(hunt.character), counts)
+            hunt.checkEmptyVigor = false
+        end,
+        resume = function()
+            resetRoomActions()
+            setTarget(nil)
+            hunt.room, hunt.roomTitle = roomId(), nil
+            hunt.inScope, hunt.readingRoom, hunt.needsLook, hunt.lookAfter = false, false, true, 0
+            hunt.grindVigor, hunt.nextVigor, hunt.tripPickups = nil, 0, {}
+            hunt.runeBlockedUntil, hunt.gearInventoryFull = {}, false
+            hunt.brawling.checkedAt, hunt.noTreatInjuryHP = nil, nil
+            hunt.otherPlayers, hunt.sawOtherPlayer, hunt.roomPlayers = false, false, nil
+            hunt.restingRoomPlayers, hunt.roomHealers = {}, {}
+            local position = tonumber((vitals()).position)
+            sitting, standing, hunt.lyingDown = position == 2, position == 0, false
+            message("Back at the Wet Bar. Checking the room before resuming.")
+        end,
+    })
+end
+
+function hunt.checkTripSupply(nameKey, now)
+    if not hunt.grindRenewEnabled or not hunt.trip or hunt.room ~= 1776 or not hunt.canTurn
+        or hunt.pendingGearPickup then return false end
+    local state, hud = characterHud(nameKey)
+    if not hunt.checkEmptyVigor then
+        local counts, waiting = runeSupply(nameKey, state, now)
+        if waiting then return true end
+        if not counts or counts.vigor ~= 0 or hunt.pendingRuneCast then return false end
+    end
+    hunt.trip.begin(hud)
+    return true
+end
+
 local function tick()
     if not hunt.running then return end
     local light = DGAutoLight
@@ -3238,6 +3298,10 @@ local function tick()
         hunt.righteousGlobe = nil
         hunt.stop("HP reached zero.")
         return
+    end
+    if hunt.trip and hunt.trip.active() then
+        local _, hud = characterHud(normalized(name))
+        return hunt.trip.tick(getEpoch(), data, hud)
     end
     local cleric = hunt.canTurn
     if cleric then
@@ -3418,6 +3482,8 @@ local function tick()
             issue("sit", 2, "sit")
             return
         elseif firstAid then
+            -- A seated Hand cleric with no fatigue cannot complete another treatment.
+            if grindTurning and fatigue == 0 and hunt.checkTripSupply(nameKey, now) then return end
             if hunt.noTreatInjuryHP and hp < hunt.noTreatInjuryHP then hunt.noTreatInjuryHP = nil end
             if fatigue and fatigue < 6 and canCast and now >= hunt.nextVigor then
                 local spell, waiting = recoverySpell(nameKey, profile.vigor, "vigor", now)
@@ -3446,6 +3512,7 @@ local function tick()
         if hunt.grindStripEnabled and hunt.corpse then stripCorpse(); return end
         if grindCoinsNext(now) then return end
         if hunt.needsLook then return end
+        if hunt.checkTripSupply(nameKey, now) then return end
         if hunt.clericVigorActive and canCast then
             if hunt.grindVigor or (hunt.lastAction == "vigor" and now < hunt.nextVigor) then return end
             if now >= hunt.nextVigor then
@@ -3601,6 +3668,7 @@ function hunt.start(allMobs, readyAt, grindTurning, previous)
 
     if hunt.character ~= name then hunt.fatigueFallback, hunt.weaponKeyword = nil, nil end
     hunt.character, hunt.room = name, roomId()
+    hunt.tripPickups, hunt.checkEmptyVigor = previous and previous.tripPickups or {}, false
     hunt.sharedRoom, hunt.shareAll = nil, false
     hunt.allMobs = anyArea
     hunt.grindTurning = grindTurning == true
@@ -3678,7 +3746,7 @@ function hunt.recoveryState()
         righteousGlobe = hunt.righteousGlobe, fatigueFallback = hunt.fatigueFallback,
         weaponKeyword = hunt.weaponKeyword, recovering = hunt.recovering,
         clericVigorActive = hunt.clericVigorActive, gear = hunt.gear:snapshot(),
-        grindDroppedLoot = hunt.grindDroppedLoot,
+        grindDroppedLoot = hunt.grindDroppedLoot, tripPickups = hunt.tripPickups,
         grindDropPending = hunt.grindLootWork and hunt.grindLootWork.kind == "drop" and hunt.grindLootWork.name,
     }
 end
@@ -3790,6 +3858,15 @@ local huntToggles = {
 huntToggles.walk = huntToggles.walking
 
 local grindToggles = {
+    renew = {
+        field = "grindRenewEnabled",
+        status = function() return "Wet Bar trip " .. (hunt.grindRenewEnabled and "on." or "off.") end,
+        changed = function(enabled)
+            if not enabled and hunt.trip and hunt.trip.active() then
+                hunt.stop("Wet Bar trip canceled. Stopped in place.")
+            end
+        end,
+    },
     healroom = {
         field = "grindHealRoomEnabled",
         status = function() return "Room healing " .. (hunt.grindHealRoomEnabled and "on." or "off.") end,
@@ -3866,7 +3943,8 @@ local function showStatusBox(grindCommand)
     local state, detail = "STOPPED", nil
     if active then
         state = "RUNNING"
-        if nestRestricted() and not nestExits[hunt.room] then state, detail = "PAUSED", "Outside Beast's Nest (rooms 8452–8468)."
+        if hunt.trip and hunt.trip.active() then state, detail = "WET BAR TRIP", hunt.trip.status()
+        elseif nestRestricted() and not nestExits[hunt.room] then state, detail = "PAUSED", "Outside Beast's Nest (rooms 8452–8468)."
         elseif hunt.crowdEscape then state, detail = "WAITING", "Too many mobs without a group healer."
         elseif hunt.recovering == "first aid" then state, detail = "RECOVERING", "Using First Aid until above 85% HP."
         elseif roomOccupied() then
@@ -3908,6 +3986,7 @@ local function showStatusBox(grindCommand)
         rows[#rows + 1] = { "Skeleton minimum", hunt.grindMinCost > 0 and hunt.grindMinCost .. " silver" or "Off" }
         rows[#rows + 1] = { "Shield brawling", hunt.grindBrawlingEnabled }
         rows[#rows + 1] = { "Room healing", hunt.grindHealRoomEnabled }
+        rows[#rows + 1] = { "Wet Bar trip", hunt.grindRenewEnabled }
         if active and hunt.grindBrawlingEnabled then
             local vitalsData = vitals()
             if hunt.gear:shieldReady(vitalsData.shield_readied) ~= true then
@@ -3969,7 +4048,8 @@ function hunt.command(action, commandName)
     if action == "help" then
         if grindCommand then
             message("grindturning toggles the session. Explicit commands: start, stop, status, help.\n"
-                .. "Toggles: attack, brawling, group, loot coins, loot items, strip, healroom. Add on or off to set a toggle.\n"
+                .. "renew [on|off] at the Wet Bar. At zero Vigor, renew runes below 100, run SellHunt, deposit ALL coins and return.\n"
+                .. "Toggles: attack, brawling, group, loot coins, loot items, strip, healroom, renew. Add on or off to set a toggle.\n"
                 .. "Use grindturning mincost NUMBER or off for skeleton loot. Use wset to select the attack style.", "GrindTurning")
         else
             message("thehunt toggles the session. Explicit commands: start, stop, status, help.\n"
@@ -3988,7 +4068,7 @@ function hunt.command(action, commandName)
         message(table.concat({ "GrindTurning is stopped. Type grindturning to start.",
             grindToggles.attack.status(), grindToggles.brawling.status(), grindToggles.group.status(),
             grindToggles.coins.status(), grindToggles.items.status(),
-            grindToggles.strip.status(), grindToggles.healroom.status() }, "\n"), "GrindTurning")
+            grindToggles.strip.status(), grindToggles.healroom.status(), grindToggles.renew.status() }, "\n"), "GrindTurning")
     elseif combinedLootCommand and (value == "" or value == "on" or value == "off") then
         local anyEnabled = hunt[toggles.coins.field] or hunt[toggles.items.field]
         local enabled = value == "on" or (value == "" and not anyEnabled)
@@ -3998,7 +4078,7 @@ function hunt.command(action, commandName)
             grindCommand and "GrindTurning" or "TheHunt")
     elseif (grindCommand and action ~= "status" and action ~= "stop" and command ~= "share" and not validToggle)
         or (hunt.grindTurning and (command == "turn" or command == "walking" or command == "walk" or command == "targets" or command == "nest")) then
-        message("Use grindturning start, stop, status, attack, brawling, group, share, loot coins, loot items, mincost, strip, or healroom. Use wset to select the attack style.")
+        message("Use grindturning start, stop, status, attack, brawling, group, share, loot coins, loot items, mincost, strip, healroom, or renew. Use wset to select the attack style.")
     elseif validToggle then
         if not toggle.available or toggle.available() then
             local enabled = value == "on" or (value == "" and not hunt[toggle.field])
@@ -4065,6 +4145,7 @@ function hunt.command(action, commandName)
             lines[#lines + 1] = grindToggles.items.status()
             lines[#lines + 1] = grindToggles.strip.status()
             lines[#lines + 1] = grindToggles.healroom.status()
+            lines[#lines + 1] = grindToggles.renew.status()
             lines[#lines + 1] = "Other players are allowed in the room."
         else
             lines[#lines + 1] = huntLootStatus()
@@ -4117,6 +4198,14 @@ local ok, err = pcall(function()
         if stance then stance.observe(trimmed) end
         observeRighteousGlobe(trimmed)
         if observeRunes(trimmed) and hunt.running then releaseActionDelay() end
+        if hunt.trip and hunt.trip.active() then
+            local _, player = vitals()
+            if player ~= hunt.character then return hunt.stop("Character changed.") end
+            local _, hud = characterHud(normalized(player))
+            local delay = tonumber(trimmed:match("^%[([%d.]+) sec%. delay%]$"))
+            if delay then hunt.textReadyAt = getEpoch() + delay + 0.25 end
+            return hunt.trip.observe(trimmed, hud)
+        end
         if hunt.running then onOutput(line) end
     end))
     local function addEvent(event, handler)
@@ -4139,6 +4228,7 @@ local ok, err = pcall(function()
     end)
     addEvent("sysDataSendRequest", function(_, command)
         command = normalized(command)
+        if hunt.trip and hunt.trip.active() then return hunt.trip.manual(command) end
         if hunt.running and hunt.grindTurning then
             local verb = command:match("^(%a+)")
             if not hunt.sendingGrindLoot and (verb == "get" or verb == "take" or verb == "drop"

@@ -30,6 +30,8 @@ grindturning
 grindturning start
 grindturning stop
 grindturning status
+grindturning renew on
+grindturning renew off
 grindturning mincost
 grindturning mincost 35
 grindturning mincost off
@@ -40,6 +42,20 @@ grindturning rollback
 ```
 
 This script sets Defensive on characters with verified stance eligibility. The status box shows whether the current character is eligible.
+
+## Optional Wet Bar trip
+
+`grindturning renew on` enables the trip for the current race, class and specialization. The setting starts **off**. Use `grindturning renew` to toggle it, `grindturning status` to see progress, and `grindturning renew off` to disable it. You can also use `restock` or the abbreviation `ren`.
+
+You need GMCP room numbers and Item Tools 1.1.43 or newer. Run `dgcore update` to update both installed packages. Carry enough money for renewals before you start. **Put personal valuables in your backpack before enabling the trip.** The trip uses your SellHunt settings and deposits **all** carried money, including coins you had before the sale.
+
+1. At the Wet Bar (1776), GrindTurning checks for **zero Vigor weaves**. A fresh rune report must confirm the count before it leaves. Low fatigue alone will not start the trip.
+2. It pauses combat and walks to Ragarn's Runes (1637). It renews Vigor first, then each other reported elemental rune below 100. It checks the receipt and increased count before moving on. If combat prevents a renewal, it tries again every two seconds for up to a minute.
+3. At Rurik's Trading Post (1415), it runs SellHunt with your current haggle setting. With loot containers, regular SellHunt rules apply, including eligible loose inventory and any locksmith fees. Without a loot container, the trip can sell unique loose items picked up and confirmed during this GrindTurning session. Ambiguous duplicates stay with you. Recorded backpack loot still follows SellHunt's normal rules.
+4. After SellHunt finishes back at Rurik's, it walks to the Spur Bank (1453), sends `bank deposit all` once and waits for the teller to confirm the new balance.
+5. It returns to room 1776, reads the room again and resumes training with your existing settings.
+
+A blocked exit gets up to five retries. The script stops in place on an unexpected room, an interrupted sale, or an unconfirmed transaction. Check your location and inventory before continuing. During a trip, `grindturning stop` cancels the trip and its sale but keeps the preference. Turning renewal off during a trip also stops training. Neither command reverses a completed transaction.
 
 ## Skeleton loot
 
@@ -63,11 +79,11 @@ GrindTurning skips food, drinks and the plain wooden torch even when the minimum
 - Retries an incomplete room view once and shows the wait in `grindturning status`. Uses GMCP position and game text to verify sitting and standing. If a recovery reply goes missing, it checks posture or HP before retrying.
 - Reuses a recent DGHUD rune report for the current character and deducts weaves after confirmed casts. It refreshes near the Vigor minimum, on an insufficient-runes response, or when the report expires. GrindTurning can still use the last confirmed Vigor weave.
 
-Use `grindturning attack`, `grindturning brawling`, `grindturning group`, `grindturning strip`, `grindturning loot coins`, `grindturning loot items`, and `grindturning healroom`. Run a switch by itself to toggle it or add `on` or `off`.
+Use `grindturning attack`, `grindturning brawling`, `grindturning group`, `grindturning strip`, `grindturning loot coins`, `grindturning loot items`, `grindturning healroom`, and `grindturning renew`. Run a switch by itself to toggle it or add `on` or `off`.
 
 ## What it does not do
 
-- It does not roam between rooms or target living monsters.
+- It stays in your training room except for the optional Wet Bar trip. It does not target living monsters.
 - It does not cast Righteous Globe or cast Vigor with a weapon readied.
 - Its coin pickup is limited to silver in skeleton rooms.
 
@@ -90,6 +106,8 @@ With [Dragon’s Gate Core](https://github.com/wizzydizzy-ctrl/dragons-gate-core
 ```bash
 python3 build.py GrindTurning 0.1.0 --output dist
 python3 tests/run.py dist/GrindTurning.mpackage
+# To replay the trip with both dependencies, supply their built packages.
+python3 tests/run.py dist/GrindTurning.mpackage /path/to/DragonGateCore.mpackage /path/to/DragonGateItemTools.mpackage
 ```
 
 Attach both `.mpackage` files and `manifest.json` to the GitHub Release with tag `v0.1.0`.

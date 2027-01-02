@@ -1,4 +1,4 @@
-local now, sent, notices, timers, handlers, trigger = 100, {}, {}, {}, {}
+local now, sent, notices, timers, handlers, triggers = 100, {}, {}, {}, {}, {}
 function getEpoch() return now end
 function getMudletHomeDir() return arg[2] end
 function echo(message) notices[#notices+1]=message end
@@ -12,8 +12,11 @@ function isActive() return 0 end
 function exists() return 0 end
 function tempTimer(_, handler) timers[#timers+1]=handler; return #timers end
 function killTimer(id) timers[id]=false end
-function tempRegexTrigger(pattern, fn) if pattern=="^(.+)$" then trigger=fn end; return 42 end
-function killTrigger() end
+function tempRegexTrigger(pattern, fn)
+    triggers[#triggers+1] = pattern=="^(.+)$" and fn or false
+    return #triggers
+end
+function killTrigger(id) triggers[id]=false end
 function tempAlias() return 65 end
 function killAlias() end
 function registerAnonymousEventHandler(name,fn) handlers[#handlers+1]={name,fn}; return #handlers end
@@ -40,7 +43,7 @@ local entry = DGCombatPackages.entries.GrindTurning
 local function command(action) entry.run(action,"grindturning") end
 local function line(value)
     matches={value,value}
-    trigger()
+    for i=1,#triggers do if triggers[i] then triggers[i]() end end
 end
 local function view(text)
     line("["..gmcp.Room.Info.name.."]")
@@ -50,11 +53,16 @@ local function view(text)
     line("Obvious exits: None.")
     line(">")
 end
+local function step(n)
+    for _=1,n do
+        now=now+0.25
+        for i=1,#timers do if timers[i] then timers[i]() end end
+    end
+end
 local function expect(text)
     local before = #sent
     for i=1,20 do
-        now=now+0.25
-        for _,fn in ipairs(timers) do if fn then fn() end end
+        step(1)
         if #sent > before then break end
     end
     assert(#sent==before+1 and sent[#sent]==text,
@@ -83,6 +91,10 @@ local function start(minimum,description)
     assert(entry.isRunning(),table.concat(notices,"\n"))
     expect("look")
     view(description)
+end
+if arg[3] then
+    assert(loadfile(arg[3]))()
+    return assert(loadfile(arg[4]))(entry,command,line,view,expect,inventory,start,handlers,sent,notices,step)
 end
 local common = "A cold cherry tart, a fresh baked apple pie, a large red pewter tankard of Hithual ale, and a wooden torch are here."
 start("off",common)

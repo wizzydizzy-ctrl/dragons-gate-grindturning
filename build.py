@@ -20,7 +20,7 @@ PACKAGES = {
         "Practice Turn Undead as a Cleric, with optional attacks, corpse stripping, and loot pickup."),
 }
 TABLES = ["DragonGateSpellCatalog", "DragonGateMonsterCatalog", "DragonGateObjectCatalog"]
-SHARED_SOURCES = ("DragonGateCombatProfiles.lua", "DragonGateGearReplacement.lua")
+SHARED_SOURCES = ("DragonGateCombatProfiles.lua", "DragonGateGearReplacement.lua", "WetBarTrip.lua")
 
 
 def source_path(name):

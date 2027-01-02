@@ -107,7 +107,7 @@ local savedFields = {
     coinsEnabled = "boolean", itemsEnabled = "boolean",
     grindGroupEnabled = "boolean", grindAttackEnabled = "boolean", grindBrawlingEnabled = "boolean",
     grindStripEnabled = "boolean", grindCoinsEnabled = "boolean", grindItemsEnabled = "boolean",
-    grindHealRoomEnabled = "boolean", grindMinCost = "number",
+    grindHealRoomEnabled = "boolean", grindRenewEnabled = "boolean", grindMinCost = "number",
 }
 local defaults = {}
 local settingsKey
@@ -140,6 +140,14 @@ function package.isRunning()
     return engine.running == true
 end
 
+function package.isSelling()
+    return engine.trip and engine.trip.selling() or false
+end
+
+function package.updateBlocked()
+    return engine.trip and engine.trip.active() or false
+end
+
 local function claim()
     local legacy = (OldCemeteryHunt and OldCemeteryHunt.running)
         or (GrindShield and GrindShield.isRunning and GrindShield.isRunning())
@@ -159,7 +167,7 @@ end
 if data.DragonGateLootWords and not (DGSharedLootWords and DGSharedLootWords.rejected) then
     DGSharedLootWords = data.DragonGateLootWords()
 end
-engine = makeEngine({ name = name, data = data, game = game, claim = claim, loadSettings = loadSettings, statusBox = coreClient.call("statusBox", makeStatusBox()), version = package.version, stance = (coreClient.module("makeStance", makeStance))(),
+engine = makeEngine({ name = name, owner = package, data = data, game = game, claim = claim, loadSettings = loadSettings, statusBox = coreClient.call("statusBox", makeStatusBox()), version = package.version, stance = (coreClient.module("makeStance", makeStance))(),
     sharedLootWords = DGSharedLootWords,
     dropSelectors = name == "GrindTurning" and readJSON("drop-selectors.json") or nil,
     saveDropSelectors = name == "GrindTurning" and function(value) return writeJSON("drop-selectors.json", value) end })
@@ -228,11 +236,11 @@ end
 
 local switches = "on off"
 local commands = "start stop status/stats help check update rollback wset attack/attacking brawling/brawl group share "
-    .. "loot/looting coins items strip/stripping healroom mincost"
+    .. "loot/looting coins items strip/stripping healroom mincost renew/restock"
 local arguments = {
     wset = styles, loot = { "coins items on off", { coins = switches, items = switches } },
     attack = switches, brawling = switches, group = switches, share = "on off status/stats",
-    coins = switches, items = switches, strip = switches, healroom = switches,
+    coins = switches, items = switches, strip = switches, healroom = switches, renew = switches,
 }
 
 function package.run(action, aliasName)

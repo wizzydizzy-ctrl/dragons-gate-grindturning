@@ -65,6 +65,9 @@ end
 
 local function replace(candidate, backup, targetVersion)
     cleanup()
+    if package.updateBlocked and package.updateBlocked() then
+        return package.say("Wait for the Wet Bar trip to finish before updating.")
+    end
     local session
     if package.isRunning() then session = package.pauseForUpdate() end
     local function resume(entry)
