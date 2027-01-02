@@ -20,6 +20,7 @@
 -- thehunt targets undead|living|both  Choose which mobs to attack. Defaults to both.
 -- cemhunt start       Start the original Old Cemetery-only mode.
 -- grindturning start  Train on undead as a Cleric.
+-- grindturning backpack [on|off]  Store confirmed loot in open carried backpacks for SellHunt.
 -- grindturning attack Toggle attacks. Add on or off to set it explicitly.
 -- With attacks off, GrindTurning keeps turning immobilized undead.
 -- With a shield readied, GrindTurning can punch once to switch to brawling when OR is above 6.
@@ -113,6 +114,7 @@ local hunt = { events = {}, paused = {}, wsetMode = savedWset, wsetWeaponType = 
     grindStripEnabled = grindStripEnabled,
     grindMinCost = 0,
     grindRenewEnabled = false,
+    backpackEnabled = false,
     grindHealRoomEnabled = previousHunt and previousHunt.grindHealRoomEnabled == true or false,
     party = previousHunt and previousHunt.party or { followers = {} },
     righteousGlobe = previousHunt and previousHunt.righteousGlobe }
@@ -1887,21 +1889,42 @@ local function observeGrindInventory(line)
     local item, slot = line:match("^(.-)%s+%[[%d.]+%s+lbs?%]%s*(.*)$")
     if work and work.kind == "inventory" then
         if line == "Items equipped:" then
+            if work.sawEquipped or work.sawCarried then work.invalid = true end
             work.equipped, work.sawEquipped = true, true
         elseif line == "Items carried:" then
+            if work.sawCarried then work.invalid = true end
             work.equipped, work.sawCarried = false, true
-        elseif line:match("^Your inventory totals ") and work.sawEquipped and work.sawCarried then
-            local count = #work.items
-            if work.rejectedPickup and count > 0 then
+        elseif line:match("^You have %d+ silver pieces? and %d+ gold pieces?%.") or line:match("^You are carrying a total net worth of ") then
+            work.summary = true
+        elseif line:match("^Your inventory totals ") then
+            local total = tonumber(line:match("^Your inventory totals ([%d.]+) lbs?%.$"))
+            local v = vitals()
+            local complete = work.sawEquipped and (work.sawCarried or (work.summary and #work.items>0 and not work.unslotted))
+                or (work.sawCarried and v.weapon_readied == false and v.shield_readied == false
+                    and total and math.abs(total-(work.weight or 0)) < 0.001)
+            if work.invalid or not total or not complete then
+                hunt.grindLootWork, hunt.grindInventory, hunt.grindLootBlocked = nil, nil, true
+                message("Incomplete inventory. Use grindturning items off then on to retry item pickup.")
+                return
+            end
+            local count = work.count or 0
+            if work.rejectedPickup and count > 0 and not hunt.backpackEnabled then
                 hunt.grindInventoryLimit = math.min(hunt.grindInventoryLimit or grindInventoryLimit, count)
             end
             hunt.grindInventory, hunt.grindLootWork = { count = count, items = work.items }, nil
             hunt.gearInventoryFull = count >= (hunt.grindInventoryLimit or grindInventoryLimit)
             releaseActionDelay()
-        elseif item and work.sawEquipped then
+        elseif item and (work.sawEquipped or work.sawCarried) then
             local name = groundLootName(item)
             local equipped = work.equipped or slot:match("^%(") ~= nil
-            work.items[#work.items + 1] = { name = name, equipped = equipped }
+            if work.equipped and not slot:match("^%b()$") then work.unslotted = true end
+            local qty = tonumber(item:match("^(%d+)%s+")) or 1
+            work.weight = (work.weight or 0) + (tonumber(line:match("%[([%d.]+)%s+lbs?%]")) or 0)
+            work.count = (work.count or 0) + qty
+            local _, _, state = containerInfo(item)
+            work.items[#work.items + 1] = { name=name, equipped=equipped, quantity=qty, state=state }
+        elseif item or line:match("%[.- lbs?%]") then
+            work.invalid = true
         end
     elseif work and work.kind == "drop" then
         local dropped = line:match("^You drop (.+)%.$")
@@ -1937,7 +1960,7 @@ local function observeGrindInventory(line)
     end
 end
 
-local function onOutput(line)
+local function onOutput(line, packed)
     line = line:match("^[%s%c]*(.-)[%s%c]*$")
     local data = vitals()
     hunt.gear:observe(line, getEpoch(), data.shield_readied)
@@ -2138,7 +2161,7 @@ local function onOutput(line)
         if (line:match("^You drop .+%.$") and not line:match("^You drop your bandages"))
             or line:match("^You place .+ within .+%.$") or line:match("^You give .+ to .+%.$")
             or line:lower():match("%f[%a]the merchant hands you .+ for .+%.$") then
-            if not (hunt.lastAction == "loot drop" and line:match("^You drop ")) then
+            if not packed and not (hunt.lastAction == "loot drop" and line:match("^You drop ")) then
                 hunt.grindInventory, hunt.grindLootBlocked, hunt.skippedGear = nil, nil, {}
                 if hunt.grindItemsEnabled then hunt.needsLook = true end
             end
@@ -2183,11 +2206,12 @@ local function onOutput(line)
                         inventory.count = inventory.count + 1
                         inventory.items[#inventory.items + 1] = { name = name }
                     end
-                    if name == pending.name then
-                        hunt.tripPickups[name] = true
+                    if name == pending.name and not pending.interleaved then
+                        local confirmed = not hunt.packs or hunt.packs.pickup(name,pending.keyword)
+                        hunt.tripPickups[name] = confirmed or nil
                         hunt.grindOrdinalRetry[name] = nil
                         if sharedLootWords then sharedLootWords.remember("pickup", name, pending.keyword) end
-                    else
+                    elseif not pending.interleaved then
                         local misses = hunt.grindLootMisses[pending.name] or {}
                         misses[pending.keyword] = true
                         hunt.grindLootMisses[pending.name] = misses
@@ -2227,7 +2251,7 @@ local function onOutput(line)
                     if sharedLootWords and sharedLootWords.reject then
                         sharedLootWords.reject("pickup", pending.name, pending.keyword)
                     end
-                elseif refusedItem then
+                elseif refusedItem or (noRoom and hunt.backpackEnabled) then
                     hunt.skippedGear[pending.name] = true
                 end
                 hunt.pendingGearPickup = nil
@@ -2391,6 +2415,7 @@ end
 function hunt.stop(reason)
     if not hunt.running then return end
     hunt.running = false
+    if hunt.packs then hunt.packs.reset() end
     if hunt.trip then hunt.trip.cancel() end
     hunt.grindTurning = false
     hunt.sharedRoom, hunt.shareAll = nil, false
@@ -2617,6 +2642,18 @@ local function grindDropWord(candidate, inventory)
     return best
 end
 
+function hunt.readGrindInventory(now)
+    hunt.grindLootWork = { kind = "inventory", deadline = now + 8, items = {},
+        rejectedPickup = hunt.grindInventoryRejected }
+    hunt.grindInventoryRejected = nil
+    issue("inventory", 1, "loot inventory")
+    return true
+end
+
+if packaged and packaged.data.TurningPacks then
+    hunt.packs = packaged.data.TurningPacks(hunt, issue, message, releaseActionDelay, hunt.readGrindInventory, grindDropWord)
+end
+
 local function grindMakeSpace(entry, now)
     local inventory = hunt.grindInventory
     local limit = hunt.grindInventoryLimit or grindInventoryLimit
@@ -2628,7 +2665,8 @@ local function grindMakeSpace(entry, now)
         local base = name:gsub("^damaged%s+", ""):gsub("^worn%s+", "")
             :gsub("^light%s+", ""):gsub("^heavy%s+", "")
         local value = grindLootCatalogValue(name)
-        if not item.equipped and value and value.cost < entry.cost
+        if not item.equipped and (item.quantity or 1)==1 and value and value.cost < entry.cost
+            and (not hunt.packs or hunt.packs.mayDrop(name, inventory))
             and not containerInfo(name) and not name:match("^broken%s+")
             and not grindPreservedGear[base] and name ~= hunt.gear.lastArmor and name ~= hunt.gear.lastShield
             and value.kind ~= 10 and value.kind ~= 13 and value.kind ~= 15 and value.kind ~= 16
@@ -2729,6 +2767,10 @@ local function grindLootNext(now)
         hunt.skippedGear[pendingGear.name], hunt.pendingGearPickup = true, nil
     end
     if not hunt.grindItemsEnabled or hunt.grindLootBlocked then return false end
+    if hunt.packs and not hunt.packs.verified() then return false end
+    if hunt.packs and hunt.grindInventory
+        and hunt.grindInventory.count >= (hunt.grindInventoryLimit or grindInventoryLimit)-1
+        and hunt.packs.store(now) then return true end
     local eligible, floor = {}, {}
     local inWetBar = hunt.inWetBar()
     local minimum = (inWetBar or hunt.skeletonRoom) and hunt.grindMinCost or 0
@@ -2807,13 +2849,7 @@ local function grindLootNext(now)
                 end
             end
             if selector and not collision then
-                if not hunt.grindInventory then
-                    hunt.grindLootWork = { kind = "inventory", deadline = now + 8, items = {},
-                        rejectedPickup = hunt.grindInventoryRejected }
-                    hunt.grindInventoryRejected = nil
-                    issue("inventory", 1, "loot inventory")
-                    return true
-                end
+                if not hunt.grindInventory then return hunt.readGrindInventory(now) end
                 local space = grindMakeSpace(entry, now)
                 if space == "waiting" then return true end
                 if space == "ready" then
@@ -2828,6 +2864,7 @@ local function grindLootNext(now)
             end
         end
     end
+    if hunt.packs and hunt.packs.store(now) then return true end
     return false
 end
 
@@ -3322,6 +3359,7 @@ if packaged and packaged.data.WetBarTrip then
         ready = function(now) return now >= math.max(hunt.readyAt, hunt.gmcpReadyAt, hunt.textReadyAt) end,
         pickups = function() return hunt.tripPickups end,
         depart = function()
+            if hunt.packs then hunt.packs.suspend() end
             setTarget(nil)
             hunt.grindVigor, hunt.pendingRuneCast, hunt.recovering, hunt.recoveryHealth = nil, nil, false, nil
         end,
@@ -3335,6 +3373,7 @@ if packaged and packaged.data.WetBarTrip then
             hunt.room, hunt.roomTitle = roomId(), nil
             hunt.inScope, hunt.readingRoom, hunt.needsLook, hunt.lookAfter = false, false, true, 0
             hunt.grindVigor, hunt.nextVigor, hunt.tripPickups = nil, 0, {}
+            if hunt.packs then hunt.packs.reset() end
             hunt.runeBlockedUntil, hunt.gearInventoryFull = {}, false
             hunt.brawling.checkedAt, hunt.noTreatInjuryHP = nil, nil
             hunt.otherPlayers, hunt.sawOtherPlayer, hunt.roomPlayers = false, false, nil
@@ -3403,6 +3442,7 @@ local function tick()
     local roomHeal = hunt.grindTurning and hunt.roomHealing and hunt.roomHealing.pending
     local urgentRecovery = hunt.grindTurning and hunt.inScope and hunt.canTurn
         and (hunt.recovering or hp < hpMax * settings.grindTurningRecoverBelow)
+    if hunt.packs and hunt.packs.wait(now, urgentRecovery) then return end
     if roomHeal and not urgentRecovery then
         if now < roomHeal.deadline then return end
         hunt.roomHealing.patients[roomHeal.key], hunt.roomHealing.pending = nil, nil
@@ -3515,6 +3555,9 @@ local function tick()
     end
     if not hunt.inScope then return end
 
+    if grindTurning and hunt.packs and not healingUrgently and not hunt.pendingGearPickup
+        and not hunt.pendingCoinPickup and hunt.packs.prepare(now) then return end
+
     if hunt.crowdEscape then
         hunt.crowdEscape, hunt.escapeTried = nil, {}
         if hunt.room then hunt.crowdedRooms[hunt.room] = nil end
@@ -3591,7 +3634,7 @@ local function tick()
         if hunt.grindStripEnabled and hunt.corpse then stripCorpse(); return end
         if grindCoinsNext(now) then return end
         if hunt.needsLook then return end
-        if hunt.checkTripSupply(nameKey, now) then return end
+        if (not hunt.packs or hunt.packs.canStartTrip()) and hunt.checkTripSupply(nameKey, now) then return end
         if hunt.clericVigorActive and canCast then
             if hunt.grindVigor or (hunt.lastAction == "vigor" and now < hunt.nextVigor) then return end
             if now >= hunt.nextVigor then
@@ -3805,6 +3848,7 @@ function hunt.start(allMobs, readyAt, grindTurning, previous)
         end
     end
     if grindTurning then
+        if hunt.packs then hunt.packs.reset() end
         local mode = hunt.grindAttackEnabled and "Turn undead, then attack with wset." or "Attacking off."
         message("GrindTurning started. " .. mode .. " Type grindturning stop to stop.")
     else
@@ -3937,6 +3981,17 @@ local huntToggles = {
 huntToggles.walk = huntToggles.walking
 
 local grindToggles = {
+    backpack = {
+        field = "backpackEnabled",
+        status = function() return hunt.packs and hunt.packs.status() or "Backpack storage unavailable." end,
+        changed = function(enabled)
+            if hunt.packs then
+                hunt.grindInventory, hunt.grindLootBlocked = nil, nil
+                hunt.packs.reset()
+                if enabled and hunt.running then hunt.needsLook = true end
+            end
+        end,
+    },
     renew = {
         field = "grindRenewEnabled",
         status = function() return "Wet Bar trip " .. (hunt.grindRenewEnabled and "on." or "off.") end,
@@ -3997,6 +4052,7 @@ local grindToggles = {
             hunt.groundGear, hunt.pendingGearPickup, hunt.skippedGear = {}, nil, {}
             hunt.grindOrdinalRetry = {}
             hunt.grindInventory, hunt.grindLootBlocked = nil, nil
+            if hunt.packs and not hunt.packs.verified() then hunt.packs.reset() end
             if not enabled then hunt.grindLootWork = nil end
             if enabled then hunt.needsLook = true end
         end,
@@ -4063,6 +4119,9 @@ local function showStatusBox(grindCommand)
         rows[#rows + 1] = { "Corpse stripping", hunt.grindStripEnabled }
         rows[#rows + 1] = { "Coin pickup", hunt.grindCoinsEnabled }
         rows[#rows + 1] = { "Item pickup", hunt.grindItemsEnabled }
+        rows[#rows + 1] = { "Backpack storage", hunt.backpackEnabled }
+        local packDetail = hunt.packs and hunt.packs.detail()
+        if packDetail then rows[#rows + 1] = { "Backpack check", packDetail } end
         rows[#rows + 1] = { "Skeleton minimum", hunt.grindMinCost > 0 and hunt.grindMinCost .. " silver" or "Off" }
         rows[#rows + 1] = { "Shield brawling", hunt.grindBrawlingEnabled }
         rows[#rows + 1] = { "Room healing", hunt.grindHealRoomEnabled }
@@ -4123,12 +4182,16 @@ function hunt.command(action, commandName)
         end
     end
     local toggles = grindCommand and grindToggles or huntToggles
+    if grindCommand and command == "backpack" and value == "status" then
+        return message(grindToggles.backpack.status(), "GrindTurning")
+    end
     local toggle = toggles[command]
     local validToggle = toggle and (value == "" or value == "on" or value == "off")
     if action == "help" then
         if grindCommand then
             message("grindturning toggles the session. Explicit commands: start, stop, status, help.\n"
                 .. "renew [on|off] at the Wet Bar. At zero Vigor, renew runes below 100, run SellHunt, deposit ALL coins and return.\n"
+                .. "backpack [on|off] stores confirmed pickups in open carried backpacks for SellHunt. Requires items on and DGCore.\n"
                 .. "Toggles: attack, brawling, group, loot coins, loot items, strip, healroom, renew. Add on or off to set a toggle.\n"
                 .. "Use grindturning mincost NUMBER or off for skeleton loot. Use wset to select the attack style.", "GrindTurning")
         else
@@ -4147,7 +4210,7 @@ function hunt.command(action, commandName)
     elseif grindCommand and action == "status" and not (hunt.running and hunt.grindTurning) then
         message(table.concat({ "GrindTurning is stopped. Type grindturning to start.",
             grindToggles.attack.status(), grindToggles.brawling.status(), grindToggles.group.status(),
-            grindToggles.coins.status(), grindToggles.items.status(),
+            grindToggles.coins.status(), grindToggles.items.status(), grindToggles.backpack.status(),
             grindToggles.strip.status(), grindToggles.healroom.status(), grindToggles.renew.status() }, "\n"), "GrindTurning")
     elseif combinedLootCommand and (value == "" or value == "on" or value == "off") then
         local anyEnabled = hunt[toggles.coins.field] or hunt[toggles.items.field]
@@ -4158,7 +4221,7 @@ function hunt.command(action, commandName)
             grindCommand and "GrindTurning" or "TheHunt")
     elseif (grindCommand and action ~= "status" and action ~= "stop" and command ~= "share" and not validToggle)
         or (hunt.grindTurning and (command == "turn" or command == "walking" or command == "walk" or command == "targets" or command == "nest")) then
-        message("Use grindturning start, stop, status, attack, brawling, group, share, loot coins, loot items, mincost, strip, healroom, or renew. Use wset to select the attack style.")
+        message("Use grindturning start, stop, status, attack, brawling, group, share, loot coins, loot items, backpack, mincost, strip, healroom, or renew. Use wset to select the attack style.")
     elseif validToggle then
         if not toggle.available or toggle.available() then
             local enabled = value == "on" or (value == "" and not hunt[toggle.field])
@@ -4223,6 +4286,7 @@ function hunt.command(action, commandName)
             end
             lines[#lines + 1] = grindToggles.coins.status()
             lines[#lines + 1] = grindToggles.items.status()
+            lines[#lines + 1] = grindToggles.backpack.status()
             lines[#lines + 1] = grindToggles.strip.status()
             lines[#lines + 1] = grindToggles.healroom.status()
             lines[#lines + 1] = grindToggles.renew.status()
@@ -4286,7 +4350,12 @@ local ok, err = pcall(function()
             if delay then hunt.textReadyAt = getEpoch() + delay + 0.25 end
             return hunt.trip.observe(trimmed, hud)
         end
-        if hunt.running then onOutput(line) end
+        local packed
+        if hunt.packs then
+            local _, player = vitals()
+            packed = hunt.packs.observe(trimmed,player)
+        end
+        if hunt.running then onOutput(line, packed) end
     end))
     local function addEvent(event, handler)
         hunt.events[#hunt.events + 1] = registered(registerAnonymousEventHandler(event, handler))
@@ -4311,9 +4380,15 @@ local ok, err = pcall(function()
         if hunt.trip and hunt.trip.active() then return hunt.trip.manual(command) end
         if hunt.running and hunt.grindTurning then
             local verb = command:match("^(%a+)")
+            if hunt.packs and not hunt.sendingGrindLoot and command:match("^l%a*%s+in%s") then
+                hunt.packs.interrupt(true)
+            end
             if not hunt.sendingGrindLoot and (verb == "get" or verb == "take" or verb == "drop"
                 or verb == "put" or verb == "give" or verb == "throw" or verb == "sell" or verb == "shop"
-                or verb == "wear" or verb == "ready" or verb == "remove" or verb == "unready") then
+                or verb == "wear" or verb == "ready" or verb == "remove" or verb == "unready"
+                or verb == "open" or verb == "close") then
+                if hunt.packs then hunt.packs.interrupt() end
+                if hunt.pendingGearPickup then hunt.pendingGearPickup.interleaved = true end
                 hunt.grindInventory, hunt.grindLootBlocked, hunt.grindInventoryRejected = nil, nil, nil
                 if hunt.grindLootWork and hunt.grindLootWork.kind == "drop" then
                     hunt.grindDroppedLoot[hunt.grindLootWork.name] = true

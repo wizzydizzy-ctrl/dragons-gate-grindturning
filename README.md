@@ -30,6 +30,10 @@ grindturning
 grindturning start
 grindturning stop
 grindturning status
+grindturning backpack
+grindturning backpack on
+grindturning backpack off
+grindturning backpack status
 grindturning renew on
 grindturning renew off
 grindturning mincost
@@ -43,6 +47,24 @@ grindturning rollback
 
 This script sets Defensive on characters with verified stance eligibility. The status box shows whether the current character is eligible.
 
+## Optional backpack storage
+
+Run `dgcore update` and wait for it to finish. Use Core 0.1.8 or newer and Item Tools 1.1.44 or newer for protected sales. **Open every backpack and carry it in inventory.** Leave any personal supplies in place.
+
+```text
+grindturning items on
+grindturning backpack on
+grindturning start
+```
+
+Backpack storage starts off and saves separately for each character. The bare `grindturning backpack` flips the setting. When stopped, enabling it schedules a scan for the next start. During training, enabling it starts the check at the next safe opportunity. Use `grindturning status` to see progress such as `5/5 checked`.
+
+GrindTurning records equipped and loose gear, then checks each backpack in order before item pickup. It tries the next bag when something does not fit. At 24 occupied slots it tries packing before dropping anything. Only unique confirmed loose pickups can be dropped for a more valuable find while the switch is on. Personal items and packed loot stay put.
+
+Only confirmed deposits become eligible for backpack retrieval by SellHunt. Stopping, restarting or turning storage off keeps that record. Keep at least two slots free for withdrawals at the shop. Check `sellhunt preview` before selling. Avoid replacing recorded loot with an identical item because the game gives descriptions without unique IDs.
+
+If a scan fails, item pickup and shop trips pause while training continues. SellHunt waits for a complete scan. Open and carry every backpack, then stop and restart with storage on. Do this before selling.
+
 ## Optional Wet Bar trip
 
 `grindturning renew on` enables the trip for the current race, class and specialization. The setting starts **off**. Use `grindturning renew` to toggle it, `grindturning status` to see progress, and `grindturning renew off` to disable it. You can also use `restock` or the abbreviation `ren`.
@@ -51,7 +73,7 @@ You need GMCP room numbers and Item Tools 1.1.43 or newer. Run `dgcore update` t
 
 1. At the Wet Bar (1776), GrindTurning checks for **zero Vigor weaves**. A fresh rune report must confirm the count before it leaves. Low fatigue alone will not start the trip.
 2. It pauses combat and walks to Ragarn's Runes (1637). It renews Vigor first, then each other reported elemental rune below 100. It checks the receipt and increased count before moving on. If combat prevents a renewal, it tries again every two seconds for up to a minute.
-3. At Rurik's Trading Post (1415), it runs SellHunt with your current haggle setting. With loot containers, regular SellHunt rules apply, including eligible loose inventory and any locksmith fees. Without a loot container, the trip can sell unique loose items picked up and confirmed during this GrindTurning session. Ambiguous duplicates stay with you. Recorded backpack loot still follows SellHunt's normal rules.
+3. At Rurik's Trading Post (1415), it runs SellHunt with your current haggle setting. With a starting inventory record, personal items and containers stay protected and loose sales require unique confirmed pickups. Without a record, regular SellHunt rules apply when carrying loot containers. The trip can also sell confirmed loose pickups without a container. Locksmith fees may apply.
 4. After SellHunt finishes back at Rurik's, it walks to the Spur Bank (1453), sends `bank deposit all` once and waits for the teller to confirm the new balance.
 5. It returns to room 1776, reads the room again and resumes training with your existing settings.
 

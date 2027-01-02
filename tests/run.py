@@ -33,6 +33,7 @@ def main(archive, core=None, items=None):
             (Path(profile) / "DragonGateItemToolsData").mkdir()
             (Path(profile) / "DragonGateCoreData").mkdir(exist_ok=True)
             subprocess.run([lua, tests / "loot.lua", runtime, profile, tools, tests / "trip.lua"], check=True)
+            subprocess.run([lua, tests / "loot.lua", runtime, profile, tools, tests / "backpacks.lua"], check=True)
 
 
 if __name__ == "__main__":

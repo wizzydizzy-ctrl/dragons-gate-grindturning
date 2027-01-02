@@ -110,11 +110,13 @@ local savedFields = {
     grindHealRoomEnabled = "boolean", grindRenewEnabled = "boolean", grindMinCost = "number",
 }
 local defaults = {}
-local settingsKey
+local settingsKey, backpackKey
 
 local function loadSettings()
     if name == "GrindShield" then return end
     local status = gmcp and gmcp.Char and gmcp.Char.Status or {}
+    backpackKey = type(status.name) == "string" and status.name ~= "" and "backpack/" .. status.name:lower() or nil
+    engine.backpackEnabled = backpackKey ~= nil and settings[backpackKey] == true
     local class, race, path = profiles.identity(status)
     local _, effective = profiles.forIdentity(class, race, path)
     local key = table.concat({race, class, effective}, ":")
@@ -132,6 +134,7 @@ local function saveSettings()
     local snapshot = {}
     for field in pairs(savedFields) do snapshot[field] = engine[field] end
     settings[settingsKey] = snapshot
+    if backpackKey then settings[backpackKey] = engine.backpackEnabled == true end
     if not writeJSON("settings.json", settings) then package.say("Could not save settings.") end
 end
 
@@ -236,11 +239,12 @@ end
 
 local switches = "on off"
 local commands = "start stop status/stats help check update rollback wset attack/attacking brawling/brawl group share "
-    .. "loot/looting coins items strip/stripping healroom mincost renew/restock"
+    .. "loot/looting coins items strip/stripping healroom mincost renew/restock backpack"
 local arguments = {
     wset = styles, loot = { "coins items on off", { coins = switches, items = switches } },
     attack = switches, brawling = switches, group = switches, share = "on off status/stats",
     coins = switches, items = switches, strip = switches, healroom = switches, renew = switches,
+    backpack = "on off status/stats",
 }
 
 function package.run(action, aliasName)
@@ -265,6 +269,9 @@ function package.run(action, aliasName)
     end
     if name == "GrindShield" then return engine.command(action) end
     loadSettings()
+    if action:match("^backpack") and not backpackKey then
+        return package.say("Wait for your character name before setting backpack storage.")
+    end
     engine.command(action, aliasName == "cemhunt" and "cemhunt" or command)
     if action ~= "" and action ~= "status" and action ~= "help" and action ~= "start" and action ~= "stop"
         and action ~= "mincost" then

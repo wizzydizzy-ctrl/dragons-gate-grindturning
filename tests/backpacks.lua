@@ -1,0 +1,164 @@
+-- All five physical bags have the same description. Reorder two before sale.
+local entry,command,line,view,expect,inventory,start,handlers,sent,notices,step = ...
+local api = assert(DGCore.modules.huntPacks)
+if not api.load("Tester").beginRun then
+    command("bac on")
+    start("35","A bar is here.")
+    expect("turn skeleton")
+    assert(not entry.isSelling())
+    print("PASS: older package compatibility")
+    return
+end
+if not DGItemTools.protectsStartingInventory then return end
+local bag, prize = "large leather backpack","glossy finished copper close-faced helm"
+local function book() return assert(api.load("Tester")) end
+local function carry(extra,closed,pad)
+    line("Items equipped:")
+    line("  A light leather buckler [2.2 lbs] (shield arm)")
+    line("Items carried:")
+    for i=1,5 do
+        local label = closed==i and "A closed " or "An open "
+        line(label..bag..(i==1 and " [23.5 lbs]" or " [5.5 lbs]"))
+    end
+    line("  A wooden club [1.0 lb]")
+    line("  An open personal cloth bag [1.0 lb]")
+    for i=1,pad or 0 do line("  Some worn leather city guardsman armor [7.0 lbs]") end
+    if extra then line("  A "..extra.." [1.0 lb]") end
+    line("Your inventory totals 60.0 lbs.")
+    line(">")
+end
+local function selector(i) return i==1 and "backpack" or i.." backpack" end
+local function inspect(where,duplicate)
+    for i=1,5 do
+        expect("look in "..selector(i))
+        local val = (where==i or duplicate==i) and "a "..prize or nil
+        if i==1 then val="a short iron rapier, a lantern, and a small canteen" end
+        if i==3 then val="a small canteen and a wooden torch" end
+        line(val and "Inside the open "..bag.." you see "..val.."." or "There is nothing inside that.")
+    end
+end
+local function nextSale()
+    local n=#sent
+    DGItemTools.command("sellhunt","start")
+    if #sent==n then expect("inventory") else assert(sent[#sent]=="inventory") end
+    carry()
+end
+local function noSale()
+    local n=#sent
+    step(12)
+    assert(#sent==n and not DGItemTools.isRunning(),table.concat(sent,", "))
+end
+command("backpack status")
+assert(not entry.isRunning() and #sent==0)
+command("bac on")
+start("35","A "..prize.." is here.")
+expect("inventory")
+carry()
+inspect()
+expect("get close-faced")
+local data = book().data[bag]
+assert(data.copies==5 and data.base["small canteen"]==2 and data.base["wooden torch"]==1)
+assert(book():personal()["wooden club"] and book():personal()["personal cloth bag"])
+line("You pick up a "..prize..".")
+for i=1,5 do
+    expect("put close-faced in "..selector(i))
+    assert(not book():pending())
+    if i<5 then line("Sorry, but that cannot hold anything else.") end
+end
+line("You place the "..prize.." within your open "..bag..".")
+expect("turn skeleton")
+assert(book().data[bag].loot[prize]==1 and not api.load("Other"):pending())
+command("status")
+assert(table.concat(notices," "):find("5/5 checked",1,true))
+command("stop")
+step(40)
+start("35","A bar is here.")
+expect("inventory")
+carry()
+inspect(5)
+expect("turn skeleton")
+assert(book().data[bag].loot[prize]==1)
+command("stop")
+gmcp.Room.Info.num=1415
+DGItemTools.command("sellhunt","haggle on")
+nextSale()
+inspect(5,2)
+noSale()
+assert(book():pending())
+nextSale()
+inspect(2)
+expect("get close-faced from 2 backpack")
+line("You remove the "..prize.." from your open "..bag..".")
+expect("inventory")
+carry(prize)
+expect("shop haggle sell close-faced confirm")
+line("After a successful bargaining session, the merchant hands you 90sp for the "..prize..".")
+line("[1 sec. delay]")
+assert(not book():pending())
+print("PASS: five identical backpacks, overflow, confirmed deposit, restart, duplicate, reorder and personal gear at sale")
+DGItemTools.command("sellhunt","stop")
+gmcp.Room.Info.num=1776
+step(50)
+command("backpack")
+start("35","A bar is here.")
+command("backpack")
+expect("look")
+view("A "..prize.." is here.")
+expect("inventory")
+carry(nil,nil,16)
+inspect()
+expect("turn skeleton")
+command("stop")
+-- One free slot left after the saddle. No bag has space. The club was
+-- cheaper but was present before the run and cannot fund an upgrade.
+step(40)
+start("35","An old leather saddle is here.")
+expect("inventory")
+carry(nil,nil,15)
+inspect()
+expect("get saddle")
+line("You pick up an old leather saddle.")
+for i=1,5 do
+    expect("put saddle in "..selector(i))
+    line("Sorry, but that cannot hold anything else.")
+end
+view("A "..prize.." is here.")
+expect("drop saddle")
+line("You drop an old leather saddle.")
+expect("get close-faced")
+line("You pick up a "..prize..".")
+expect("turn skeleton")
+assert(not book():pending())
+command("stop")
+print("PASS: five full packs, replace confirmed saddle instead of cheaper personal club")
+-- An interrupted scan authorizes neither a drop nor a loose sale.
+step(40)
+start("35","A "..prize.." is here.")
+expect("inventory")
+carry(nil,nil,16)
+expect("look in backpack")
+step(31)
+expect("turn skeleton")
+assert(book():checking())
+command("stop")
+gmcp.Room.Info.num=1415
+DGItemTools.command("sellhunt","start")
+noSale()
+assert(table.concat(notices," "):find("Backpack check incomplete",1,true))
+print("PASS: mid-run toggle, protected cheapest gear, missing backpack reply and refused sale")
+gmcp.Room.Info.num=1776
+step(50)
+start("35","A "..prize.." is here.")
+expect("inventory")
+carry(nil,4)
+expect("turn skeleton")
+assert(book():checking() and book():personal()["wooden club"])
+command("stop")
+gmcp.Char.Status.name="Other"
+DGHUD.controller.last_state.character.name="Other"
+step(50)
+start("35","A bar is here.")
+expect("turn skeleton")
+assert(not api.load("Other"):checking())
+command("stop")
+print("PASS: closed fourth copy blocks the set and another character stays off")
