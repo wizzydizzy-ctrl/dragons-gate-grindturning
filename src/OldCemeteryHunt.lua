@@ -2706,6 +2706,7 @@ local function grindCoinsNext(now)
             hunt.grindCoinRefresh, hunt.grindCoinMiss, hunt.needsLook = true, true, true
         end
     end
+    if hunt.packs and not hunt.packs.verified() then return false end
     if hunt.grindCoinRefresh or not hunt.grindCoinsEnabled or not hunt.skeletonRoom then return false end
     for index, coin in ipairs(hunt.groundCoins) do
         if not hunt.gearInventoryFull or coin:match("^silver coins?$") then
@@ -3357,7 +3358,9 @@ if packaged and packaged.data.WetBarTrip then
         owner = packaged.owner, room = roomId, say = message, stop = hunt.stop,
         canTurn = function() return hunt.canTurn end,
         ready = function(now) return now >= math.max(hunt.readyAt, hunt.gmcpReadyAt, hunt.textReadyAt) end,
-        pickups = function() return hunt.tripPickups end,
+        pickups = function()
+            return hunt.tripPickups, hunt.backpackEnabled
+        end,
         depart = function()
             if hunt.packs then hunt.packs.suspend() end
             setTarget(nil)

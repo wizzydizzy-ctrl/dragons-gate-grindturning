@@ -1,7 +1,7 @@
 -- All five physical bags have the same description. Reorder two before sale.
 local entry,command,line,view,expect,inventory,start,handlers,sent,notices,step = ...
 local api = assert(DGCore.modules.huntPacks)
-if not api.load("Tester").beginRun then
+if not api.load("Tester").fromTurning then
     command("bac on")
     start("35","A bar is here.")
     expect("turn skeleton")
@@ -9,7 +9,7 @@ if not api.load("Tester").beginRun then
     print("PASS: older package compatibility")
     return
 end
-if not DGItemTools.protectsStartingInventory then return end
+if not DGItemTools.verifiesTurningLoot then return end
 local bag, prize = "large leather backpack","glossy finished copper close-faced helm"
 local function book() return assert(api.load("Tester")) end
 local function carry(extra,closed,pad)
@@ -59,6 +59,7 @@ expect("get close-faced")
 local data = book().data[bag]
 assert(data.copies==5 and data.base["small canteen"]==2 and data.base["wooden torch"]==1)
 assert(book():personal()["wooden club"] and book():personal()["personal cloth bag"])
+assert(book():fromTurning())
 line("You pick up a "..prize..".")
 for i=1,5 do
     expect("put close-faced in "..selector(i))
@@ -162,3 +163,32 @@ expect("turn skeleton")
 assert(not api.load("Other"):checking())
 command("stop")
 print("PASS: closed fourth copy blocks the set and another character stays off")
+
+-- Toggle while a strip reply is due. The strip's priority coin path
+-- must wait for the scan just like a regular ground pickup.
+gmcp.Char.Status.name="Tester"
+DGHUD.controller.last_state.character.name="Tester"
+step(40)
+command("backpack off")
+command("strip on")
+command("start")
+expect("look")
+line("[Haunted House, Wet Bar]")
+line("A bar is here.")
+line("You see the 1st skeleton corpse and the 2nd skeleton.")
+line("Obvious exits: None.")
+line(">")
+expect("strip skeleton")
+command("backpack on")
+line("You strip the skeleton's body.")
+line("You find its silver coins.")
+line("The skeleton turns to dust.")
+expect("look")
+view("A bar and some silver coins are here.")
+expect("inventory")
+carry()
+inspect()
+expect("get coin")
+line("You pick up 3 silver coins.")
+command("stop")
+print("PASS: stripped coins also wait for all five backpack checks")

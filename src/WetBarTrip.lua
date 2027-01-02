@@ -174,7 +174,10 @@ return function(api)
     function trip.manual(command)
         if not run or run.sending or run.phase=="sale" then return end
         local verb = command:match("^(%a+)")
-        if verb and (" n e s w ne nw se sw north south east west northeast northwest southeast southwest go up down bank shop quit exit logout "):find(" "..verb.." ",1,true) then
+        local _, confirmedOnly = api.pickups()
+        local travel = " n e s w ne nw se sw north south east west northeast northwest southeast southwest go up down bank shop quit exit logout "
+        local inventory = " get take drop put give throw wear ready remove unready open close break "
+        if verb and (travel:find(" "..verb.." ",1,true) or (confirmedOnly and inventory:find(" "..verb.." ",1,true))) then
             abort("Manual command detected.")
         end
     end
@@ -252,7 +255,8 @@ return function(api)
         if r.room==post then
             stage("sale","SellHunt at Rurik's")
             r.untilAt = now+1800
-            r.ticket = r.tools.startTurningSale(api.owner,api.pickups())
+            local pickups, confirmedOnly = api.pickups()
+            r.ticket = r.tools.startTurningSale(api.owner, pickups, confirmedOnly)
             if not r.ticket then return abort("SellHunt could not start.") end
         elseif r.room==bank then
             stage("deposit","Depositing all coins")

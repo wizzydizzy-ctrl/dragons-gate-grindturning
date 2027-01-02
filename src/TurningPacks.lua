@@ -23,7 +23,7 @@ return function(hunt, send, say, release, inventory, selector)
         local api = core()
         hunt.tripPickups = {}
         local book = api and api.load(hunt.character)
-        if not book or not book.beginRun or not book:beginCheck() then
+        if not book or not book.fromTurning or not book:beginCheck() then
             return pause("Cannot save backpack history. Check DGCore and run dgcore update.")
         end
         session = {api=api, phase="start", picked={}, tried={}, bags={}, checked=0, total=0}
@@ -90,7 +90,7 @@ return function(hunt, send, say, release, inventory, selector)
         local job = table.remove(s.todo,1)
         if job then return request(s, "look in "..job.selector, "inspect", job) end
         local book = s.api.load(hunt.character)
-        if not book or not book:beginRun(hunt.grindInventory.items,s.bags) then
+        if not book or not book:beginRun(hunt.grindInventory.items,s.bags,"grindturning") then
             return pause("Check all backpacks are open and carried, then restart.")
         end
         s.book, s.phase = book, "ready"
@@ -106,7 +106,7 @@ return function(hunt, send, say, release, inventory, selector)
     function packs.canStartTrip()
         if not hunt.backpackEnabled or not hunt.grindRenewEnabled then return true end
         if not packs.verified() then return false end
-        if DGItemTools and DGItemTools.protectsStartingInventory then return true end
+        if DGItemTools and DGItemTools.verifiesTurningLoot then return true end
         if not session.warned then
             session.warned = true
             say("Backpack sales require updated Item Tools. Run dgcore update before the Wet Bar trip.")
