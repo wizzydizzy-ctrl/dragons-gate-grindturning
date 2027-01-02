@@ -1,7 +1,7 @@
 -- All five physical bags have the same description. Reorder two before sale.
 local entry,command,line,view,expect,inventory,start,handlers,sent,notices,step = ...
 local api = assert(DGCore.modules.huntPacks)
-if not api.load("Tester").fromTurning then
+if not api.load("Tester").fromTurning or not api.keyword then
     command("bac on")
     start("35","A bar is here.")
     expect("turn skeleton")
@@ -32,8 +32,8 @@ local function inspect(where,duplicate)
     for i=1,5 do
         expect("look in "..selector(i))
         local val = (where==i or duplicate==i) and "a "..prize or nil
-        if i==1 then val="a short iron rapier, a lantern, and a small canteen" end
-        if i==3 then val="a small canteen and a wooden torch" end
+        if i==1 then val=(val and val..", " or "").."a short iron rapier, a lantern, and a small canteen" end
+        if i==3 then val=(val and val..", " or "").."a small canteen and a wooden torch" end
         line(val and "Inside the open "..bag.." you see "..val.."." or "There is nothing inside that.")
     end
 end
@@ -61,10 +61,10 @@ assert(data.copies==5 and data.base["small canteen"]==2 and data.base["wooden to
 assert(book():personal()["wooden club"] and book():personal()["personal cloth bag"])
 assert(book():fromTurning())
 line("You pick up a "..prize..".")
-for i=1,5 do
+for i=5,1,-1 do
     expect("put close-faced in "..selector(i))
     assert(not book():pending())
-    if i<5 then line("Sorry, but that cannot hold anything else.") end
+    if i>1 then line("Sorry, but that cannot hold anything else.") end
 end
 line("You place the "..prize.." within your open "..bag..".")
 expect("turn skeleton")
@@ -76,7 +76,7 @@ step(40)
 start("35","A bar is here.")
 expect("inventory")
 carry()
-inspect(5)
+inspect(1)
 expect("turn skeleton")
 assert(book().data[bag].loot[prize]==1)
 command("stop")
@@ -119,7 +119,7 @@ carry(nil,nil,15)
 inspect()
 expect("get saddle")
 line("You pick up an old leather saddle.")
-for i=1,5 do
+for i=5,1,-1 do
     expect("put saddle in "..selector(i))
     line("Sorry, but that cannot hold anything else.")
 end
@@ -192,3 +192,35 @@ expect("get coin")
 line("You pick up 3 silver coins.")
 command("stop")
 print("PASS: stripped coins also wait for all five backpack checks")
+
+if api.keyword then
+    gmcp.Char.Status.name="Mixed"
+    DGHUD.controller.last_state.character.name="Mixed"
+    step(40)
+    command("backpack on")
+    start("35","A "..prize.." is here.")
+    expect("inventory")
+    line("Items equipped:")
+    line("A light leather buckler [2.2 lbs] (shield arm)")
+    line("Items carried:")
+    line("An open small woven wicker backpack [1.1 lb]")
+    line("An open large leather backpack [5.5 lbs]")
+    line("An open large leather knapsack [5.5 lbs]")
+    line("Your inventory totals 14.3 lbs.")
+    for _,dest in ipairs({"wicker","2 backpack","knapsack"}) do
+        expect("look in "..dest)
+        line("There is nothing inside that.")
+    end
+    expect("get close-faced")
+    line("You pick up a "..prize..".")
+    expect("put close-faced in knapsack")
+    line("Sorry, but that cannot hold anything else.")
+    expect("put close-faced in 2 backpack")
+    line("Sorry, but that cannot hold anything else.")
+    expect("put close-faced in wicker")
+    line("You place the "..prize.." within your open small woven wicker backpack.")
+    expect("turn skeleton")
+    assert(api.load("Mixed").data["small woven wicker backpack"].loot[prize]==1)
+    command("stop")
+    print("PASS: mixed backpack, knapsack and wicker destinations in reverse inventory order")
+end

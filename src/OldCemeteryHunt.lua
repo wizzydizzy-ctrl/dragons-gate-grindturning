@@ -1534,7 +1534,9 @@ local function containerInfo(description)
         name = base
     end
     local keyword = objectKeywords[name] or name:match("%f[%a]([a-z][a-z0-9'-]*)$")
+    local packs = DGCore and DGCore.modules and DGCore.modules.huntPacks
     local backpack = name:match("%f[%a]backpacks?%f[%A]") ~= nil or keyword == "backpack"
+        or (packs and packs.keyword and packs.keyword(name) ~= nil)
     if containerKeywords[keyword] or backpack then return name, keyword, state, backpack end
 end
 

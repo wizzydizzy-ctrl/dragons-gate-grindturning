@@ -23,7 +23,7 @@ return function(hunt, send, say, release, inventory, selector)
         local api = core()
         hunt.tripPickups = {}
         local book = api and api.load(hunt.character)
-        if not book or not book.fromTurning or not book:beginCheck() then
+        if not book or not book.fromTurning or not api.keyword or not book:beginCheck() then
             return pause("Cannot save backpack history. Check DGCore and run dgcore update.")
         end
         session = {api=api, phase="start", picked={}, tried={}, bags={}, checked=0, total=0}
@@ -158,7 +158,8 @@ return function(hunt, send, say, release, inventory, selector)
                 and not s.personal[name] and hunt.tripPickups[row.name] then
                 local word = selector(row, report)
                 if word then
-                    for _,job in ipairs(destinations) do
+                    for position = #destinations, 1, -1 do
+                        local job = destinations[position]
                         local key = job.selector.."/"..name
                         local bag = s.bags[job.selector]
                         if not s.tried[key] and bag and not bag.full and bag.name==job.name and bag.copies==job.copies
@@ -178,10 +179,11 @@ return function(hunt, send, say, release, inventory, selector)
     function packs.observe(line, player)
         local lower = line:lower()
         local s = session
-        local removed = lower:match("^you remove (.-) from your .-backpack%.$")
-        if removed and not (DGItemTools and DGItemTools.activeMode and DGItemTools.activeMode()=="sellhunt") then
-            local api = core()
-            local book = api and api.load(player)
+        local removed, outer = lower:match("^you remove (.-) from your (.+)%.$")
+        local api = removed and core()
+        if api and (api.keyword and api.keyword(outer) or outer:match("backpack$"))
+            and not (DGItemTools and DGItemTools.activeMode and DGItemTools.activeMode()=="sellhunt") then
+            local book = api.load(player)
             if book then book:manualRemoval(line) end
             if s and player == hunt.character then
                 local name = s.api.clean(removed)
