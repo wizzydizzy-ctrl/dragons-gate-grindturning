@@ -2583,7 +2583,8 @@ local function grindDropWord(candidate, inventory, packingMisses)
     local knownMisses = row.dropMisses or {}
     local learned = grindDropSelectors[base]
     local savedMisses = type(learned) == "table" and type(learned.misses) == "table" and learned.misses or {}
-    local preferred = (type(learned) == "table" and learned.word) or (row.drop and row.drop[1])
+    local packWord = packingMisses and row.pack and row.pack[1]
+    local preferred = packWord or (type(learned) == "table" and learned.word) or (row.drop and row.drop[1])
         or (sharedLootWords and sharedLootWords.sale[base]) or (row.shop and row.shop[1])
         or (sharedLootWords and sharedLootWords.pickup[base])
         or (row.ground and row.ground[1]) or objectKeywords[base]
@@ -2594,7 +2595,7 @@ local function grindDropWord(candidate, inventory, packingMisses)
     local confirmed = type(learned) == "table" and learned.word or (row.drop and row.drop[1])
         or (sharedLootWords and sharedLootWords.sale[base])
     -- Never fall back to guessing adjectives for an item with a verified drop noun.
-    local verified = row.drop and row.drop[1]
+    local verified = packWord or (row.drop and row.drop[1])
     if verified and (knownMisses[preferred] or savedMisses[preferred]) then
         preferred, confirmed = verified, verified
     end
@@ -2619,8 +2620,10 @@ local function grindDropWord(candidate, inventory, packingMisses)
                     and exception.drop[1] ~= word and not other.equipped
                 -- The equipped snakeskin helm uses its own noun. Keep the
                 -- prefix check for other snakeskin items.
-                if packingMisses and word == "snake" and base == "crude hand-carved ebony snake figurine"
-                    and other.name == "slick hardened snakeskin helm" and other.equipped then
+                local packExceptions = packingMisses and row.packPrefixExceptions and row.packPrefixExceptions[word]
+                if other.equipped and (packExceptions and packExceptions[other.name]
+                    or (packingMisses and word == "snake" and base == "crude hand-carved ebony snake figurine"
+                        and other.name == "slick hardened snakeskin helm")) then
                     excepted = true
                 end
                 if other.equipped or other.name ~= base then
