@@ -1123,6 +1123,7 @@ local function resetRoomActions()
     hunt.grindStripCoins, hunt.grindCoinRefresh, hunt.grindCoinMiss = nil, nil, nil
     hunt.groundGear, hunt.pendingGearPickup, hunt.skippedGear = {}, nil, {}
     hunt.grindLootMisses, hunt.grindDroppedLoot, hunt.grindDropMisses = {}, {}, {}
+    hunt.grindOrdinalRetry = {}
     hunt.grindLootWork, hunt.grindInventory, hunt.grindLootBlocked, hunt.grindInventoryRejected = nil, nil, nil, nil
     hunt.skeletonCorpses, hunt.grindCorpse, hunt.grindStrip = {}, nil, nil
     hunt.grindAction = nil
@@ -2153,6 +2154,9 @@ local function onOutput(line)
                     hunt.grindCoinRefresh, hunt.grindCoinMiss = true, nil
                 end
                 if hunt.grindCoinRefresh then hunt.needsLook = true end
+            elseif hunt.pendingGearPickup and not line:match("^You pick up ") then
+                -- A competing pickup can invalidate a command already in flight.
+                if name == hunt.pendingGearPickup.name then hunt.pendingGearPickup.taken = true end
             elseif line:match("^You pick up ") then
                 if hunt.pendingGearPickup then
                     local pending = hunt.pendingGearPickup
@@ -2161,12 +2165,15 @@ local function onOutput(line)
                         inventory.count = inventory.count + 1
                         inventory.items[#inventory.items + 1] = { name = name }
                     end
-                    if name == pending.name then hunt.tripPickups[name] = true end
-                    if name ~= pending.name then
+                    if name == pending.name then
+                        hunt.tripPickups[name] = true
+                        hunt.grindOrdinalRetry[name] = nil
+                        if sharedLootWords then sharedLootWords.remember("pickup", name, pending.keyword) end
+                    else
                         local misses = hunt.grindLootMisses[pending.name] or {}
                         misses[pending.keyword] = true
                         hunt.grindLootMisses[pending.name] = misses
-                    elseif sharedLootWords then sharedLootWords.remember("pickup", name, pending.keyword) end
+                    end
                     hunt.pendingGearPickup = nil
                     if (not matched or name ~= pending.name) and hunt.grindItemsEnabled then hunt.needsLook = true end
                     releaseActionDelay()
@@ -2186,7 +2193,16 @@ local function onOutput(line)
             local badWord = missing == pending.keyword or missing == pending.selector
                 or line == "I don't see what you are referring to."
             if noRoom or refusedItem or badWord then
-                if badWord then
+                if badWord and (pending.taken or pending.selector ~= pending.keyword or hunt.grindOrdinalRetry[pending.name]) then
+                    -- A competing pickup or a numbered miss can mean the floor changed. Never blacklist
+                    -- a good noun on that evidence. Recount once, then move on.
+                    if hunt.grindOrdinalRetry[pending.name] then
+                        hunt.skippedGear[pending.name] = true
+                    else
+                        hunt.grindOrdinalRetry[pending.name] = true
+                        hunt.needsLook, hunt.lookAfter = true, 0
+                    end
+                elseif badWord then
                     local misses = hunt.grindLootMisses[pending.name] or {}
                     misses[pending.keyword] = true
                     hunt.grindLootMisses[pending.name] = misses
@@ -2661,20 +2677,21 @@ local function grindLootNext(now)
         hunt.skippedGear[pendingGear.name], hunt.pendingGearPickup = true, nil
     end
     if not hunt.grindItemsEnabled or hunt.grindLootBlocked then return false end
-    local eligible, seen, excluded = {}, {}, {}
+    local eligible, floor = {}, {}
     local inWetBar = hunt.inWetBar()
     local minimum = (inWetBar or hunt.skeletonRoom) and hunt.grindMinCost or 0
     for index, name in ipairs(hunt.groundGear) do
-        if not seen[name] and not hunt.skippedGear[name] and not hunt.grindDroppedLoot[name] then
-            seen[name] = true
+        if not floor[name] then
             local cost, catalogName = grindLootValue(name)
-            if (inWetBar and (name == "bar" or name == "wet bar")) or hunt.grindExcludedLoot(name)
-                or (minimum > 0 and cost < minimum) then
-                -- Keep this item in the room list for selector and ordinal checks.
-                excluded[name] = true
-            else
-                eligible[#eligible + 1] = { name = name, cost = cost, index = index, catalogName = catalogName }
-            end
+            local row = itemSelectors[name] or itemSelectors[catalogName]
+            local primary = row and ((row.groundExact and row.groundExact[1]) or (row.ground and row.ground[1]))
+            local blocked = hunt.skippedGear[name] or (inWetBar and (name == "bar" or name == "wet bar"))
+                or hunt.grindExcludedLoot(name)
+            local entry = { name = name, cost = cost, index = index, catalogName = catalogName,
+                row = row, primary = primary, blocked = blocked,
+                excluded = blocked or hunt.grindDroppedLoot[name] or (minimum > 0 and cost < minimum) }
+            floor[name] = entry
+            if not entry.excluded then eligible[#eligible + 1] = entry end
         end
     end
     table.sort(eligible, function(a, b)
@@ -2684,9 +2701,9 @@ local function grindLootNext(now)
     for _, entry in ipairs(eligible) do
         local name = entry.name
         local misses = hunt.grindLootMisses[name] or {}
-        local row = itemSelectors[name] or itemSelectors[entry.catalogName]
+        local row, primary = entry.row, entry.primary
         local knownMisses = row and row.groundMisses
-        local base = (row and row.ground and row.ground[1]) or objectKeywords[entry.catalogName]
+        local base = primary or objectKeywords[entry.catalogName]
             or entry.catalogName:match("%f[%a]([a-z][a-z0-9'-]*)$")
         local candidates, added = {}, {}
         local function add(word)
@@ -2716,15 +2733,25 @@ local function grindLootNext(now)
                     ordinal = ordinal + 1
                     selector = selector or (ordinal == 1 and keyword or ordinal .. " " .. keyword)
                 else
-                    if excluded[item] or hunt.grindDroppedLoot[item] or hunt.skippedGear[item] then
-                        if lootKeyword(item, true) == keyword then collision = true end
-                        for word in item:gmatch("[a-z][a-z0-9'-]*") do
-                            if word:sub(1, #keyword) == keyword then collision = true; break end
+                    local other = floor[item]
+                    local rejected = other.row and other.row.groundMisses and other.row.groundMisses[keyword]
+                    -- Number verified namesakes even when a cheaper one was dropped.
+                    -- Words rejected for the other item do not change the ordinal.
+                    if not rejected then
+                        if keyword == primary and other.primary == keyword and not other.blocked
+                            and (not other.excluded or other.cost >= 0) then
+                            ordinal = ordinal + 1
+                        elseif other.excluded then
+                            if lootKeyword(item, true) == keyword then collision = true end
+                            for word in item:gmatch("[a-z][a-z0-9'-]*") do
+                                if word:sub(1, #keyword) == keyword then collision = true; break end
+                            end
+                        elseif lootKeyword(item, true) == keyword or (" " .. item .. " "):find(" " .. keyword .. " ", 1, true) then
+                            if keyword ~= base then collision = true end
+                            ordinal = ordinal + 1
                         end
-                    elseif lootKeyword(item, true) == keyword or (" " .. item .. " "):find(" " .. keyword .. " ", 1, true) then
-                        if keyword ~= base then collision = true end
-                        ordinal = ordinal + 1
                     end
+                    if collision then break end
                 end
             end
             if selector and not collision then
@@ -3916,6 +3943,7 @@ local grindToggles = {
         changed = function(enabled)
             if not hunt.grindTurning then return end
             hunt.groundGear, hunt.pendingGearPickup, hunt.skippedGear = {}, nil, {}
+            hunt.grindOrdinalRetry = {}
             hunt.grindInventory, hunt.grindLootBlocked = nil, nil
             if not enabled then hunt.grindLootWork = nil end
             if enabled then hunt.needsLook = true end

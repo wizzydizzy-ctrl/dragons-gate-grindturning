@@ -68,14 +68,14 @@ local function expect(text)
     assert(#sent==before+1 and sent[#sent]==text,
         "Expected "..text..", got "..table.concat(sent,", ").."\n"..table.concat(notices,"\n"))
 end
-local function inventory(count,cheapest,shield)
+local function inventory(count,cheapest,shield,second)
     line("Items equipped:")
     line("  A "..(shield or "light leather buckler").." [2.2 lbs] (shield arm)")
     line("Items carried:")
     line("  An open large leather backpack [9.0 lbs]")
     if count>=4 then
         line("  A "..(cheapest or "wooden club").." [1.0 lb]")
-        line("  An old leather saddle [2.0 lbs]")
+        line("  "..(second or "An old leather saddle").." [2.0 lbs]")
         for _=5,count do line("  Some worn leather city guardsman armor [7.0 lbs]") end
     end
     line("Your inventory totals 60.0 lbs.")
@@ -96,6 +96,76 @@ if arg[3] then
     assert(loadfile(arg[3]))()
     return assert(loadfile(arg[4]))(entry,command,line,view,expect,inventory,start,handlers,sent,notices,step)
 end
+-- The best hood is second, behind one we just dropped for a better item.
+start("40","A swirling multicolored globe is here.")
+expect("inventory")
+inventory(24,"sturdy reinforced leather hood",nil,"A tiny black waitress dress")
+expect("drop hood")
+line("You drop a sturdy reinforced leather hood.")
+expect("get globe")
+line("You pick up a swirling multicolored globe.")
+view("A polished bone, a sturdy reinforced leather hood, and a bone studded bearskin hood are here.")
+expect("drop waitress")
+line("You drop a tiny black waitress dress.")
+expect("get 2 hood")
+line("You pick up a bone studded bearskin hood.")
+expect("turn skeleton")
+command("stop")
+local hoods = "A sturdy reinforced leather hood and a bone studded bearskin hood are here."
+start("50",hoods)
+expect("inventory")
+inventory(2)
+expect("get 2 hood")
+line('I see no "hood" in the room!')
+expect("look")
+view("A bone studded bearskin hood is here.")
+expect("get hood")
+line("You pick up a bone studded bearskin hood.")
+expect("turn skeleton")
+command("stop")
+start("50",hoods)
+expect("inventory")
+inventory(2)
+for i=1,2 do
+    expect("get 2 hood")
+    line('I see no "2 hood" in the room!')
+    if i==1 then expect("look"); view(hoods) end
+end
+expect("turn skeleton")
+command("stop")
+start("50","A bone studded bearskin hood is here.")
+expect("inventory")
+inventory(2)
+expect("get hood")
+line("Another just picked up a bone studded bearskin hood.")
+line('I see no "hood" in the room!')
+expect("look")
+view("A polished bone is here.")
+expect("turn skeleton")
+assert(not DGSharedLootWords.rejected("pickup","bone studded bearskin hood","hood"))
+command("stop")
+start("40","A short rusting bronze gutting knife and a short mahogany-handled platinum knife are here.")
+expect("inventory")
+inventory(2)
+expect("get knife")
+line("You pick up a short mahogany-handled platinum knife.")
+expect("turn skeleton")
+command("stop")
+DGSharedLootWords.pickup["gauze bandages"]="gauze"
+DGSharedLootWords.pickup["canvas sack"]="canvas"
+for _, pair in ipairs({
+    {"some gauze bandages","bandages"}, {"a crumpled paper AGC flier","agc"},
+    {"a closed canvas sack","sack"}, {"a dirty oak-handled spade","spade"},
+}) do
+    start("off",pair[1].." is here.")
+    expect("inventory")
+    inventory(2)
+    expect("get "..pair[2])
+    line("You pick up "..pair[1]..".")
+    expect("turn skeleton")
+    command("stop")
+end
+print("PASS: shared ground words, dropped hood, floor, stale numbers, bounded retry and mixed knives")
 local common = "A cold cherry tart, a fresh baked apple pie, a large red pewter tankard of Hithual ale, and a wooden torch are here."
 start("off",common)
 expect("turn skeleton")
