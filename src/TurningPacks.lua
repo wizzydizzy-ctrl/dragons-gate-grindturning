@@ -304,6 +304,9 @@ return function(hunt, send, say, release, inventory, selector)
     function packs.interrupt(readOnly)
         local s = session
         if not s then return end
+        -- A HUD or manual inspection can follow a queued put. Its contents
+        -- report cannot satisfy the pending deposit, so keep waiting for the receipt.
+        if readOnly and s.phase == "put" then return end
         if s.phase ~= "ready" then
             pause("Another inventory action interrupted the backpack check.")
         elseif not readOnly then

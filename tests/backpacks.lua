@@ -66,6 +66,10 @@ for i=5,1,-1 do
     assert(not book():pending())
     if i>1 then line("Sorry, but that cannot hold anything else.") end
 end
+-- A read-only HUD check may arrive before the game confirms the put.
+send("look in backpack")
+line("Inside the open "..bag.." you see a small canteen.")
+assert(not book():pending())
 line("You place the "..prize.." within your open "..bag..".")
 expect("turn skeleton")
 assert(book().data[bag].loot[prize]==1 and not api.load("Other"):pending())
