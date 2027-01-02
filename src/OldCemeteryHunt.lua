@@ -2093,6 +2093,24 @@ local function onOutput(line)
                 hunt.otherPlayers = #hunt.roomPlayers > 0
             end
         end
+        -- Another player can finish a corpse after the room list but before
+        -- our strip is sent. Recount before using the old corpse ordinal.
+        local otherStrip = line:match("^[%a'%-]+ strips the (.+)'s body%.$")
+        if otherStrip and hunt.inScope then
+            local name = otherStrip:lower():gsub("^%d+%a+%s+", "")
+            if name:match("%f[%a]skeleton%f[%A]") then
+                local corpses = hunt.skeletonCorpses[name]
+                local pending = hunt.grindStrip
+                if corpses and pending and pending.name == name and not pending.confirmed
+                    and corpses[pending.slot] == pending then
+                    corpses[pending.slot] = false
+                end
+                hunt.corpse, hunt.grindCorpse = nil, nil
+                -- A stripped corpse no longer occupies the dead target's position.
+                if name == "skeleton" then hunt.rejectedTargets.skeleton = nil end
+                refreshTarget()
+            end
+        end
         local stripped = hunt.grindStrip and line:match("^You strip the (.+)'s body%.$")
         local pickedUp = line:match("^You pick up (.+)%.$") or line:match("^.+ just picked up (.+)%.$")
         local noRoom = line == "No room in your inventory for that object!"
@@ -2326,6 +2344,7 @@ local function onOutput(line)
                 if corpse == attempt then table.remove(corpses, slot); break end
             end
             hunt.grindStrip = nil
+            if name == "skeleton" then hunt.rejectedTargets.skeleton = nil end
             if hunt.grindAction and hunt.grindAction.kind == "strip" then hunt.grindAction = nil end
         elseif hunt.lastAction == "strip" then
             hunt.stripTried = {}
@@ -2334,6 +2353,18 @@ local function onOutput(line)
         end
         refreshTarget()
         if hunt.lastAction == "strip" then releaseActionDelay() end
+    elseif hunt.grindTurning and hunt.inWetBar() and not hunt.grindAttackEnabled
+        and hunt.target == "skeleton" and hunt.targetDescription == "skeleton"
+        and not hunt.readingRoom and not hunt.needsLook and not hunt.corpse
+        and not hunt.hasPet and not hunt.unparsedMobList and not hunt.retryTargetAt
+        and (line:match("^A skeleton just wandered in .+!$")
+            or line:match("^%d+ skeletons just wandered in .+!$")) then
+        -- A plain arrival changes neither the first turn target nor the loot.
+        -- Deaths, exits, pets and numbered targets still get a fresh room view.
+        local arrivals = tonumber(line:match("^(%d+)")) or 1
+        hunt.livingMobCount = hunt.livingMobCount + arrivals
+        hunt.liveCounts.skeleton = (hunt.liveCounts.skeleton or 0) + arrivals
+        return
     elseif line:match("^[%a%d].+ just %a+ in .+!$")
         or line:match("^An? .+ enters, following .+%.$")
         or line:match("^An? .+ leaps from the shadows!")
@@ -2527,27 +2558,48 @@ local function grindDropWord(candidate, inventory)
     local savedMisses = type(learned) == "table" and type(learned.misses) == "table" and learned.misses or {}
     local preferred = (type(learned) == "table" and learned.word) or (row.drop and row.drop[1])
         or (sharedLootWords and sharedLootWords.sale[base]) or (row.shop and row.shop[1])
-        or (row.ground and row.ground[1])
+        or (sharedLootWords and sharedLootWords.pickup[base])
+        or (row.ground and row.ground[1]) or objectKeywords[base]
     if base == "thin lacquered cherry bo staff" and not (type(learned) == "table" and learned.word) then
         preferred = "bo"
     end
     local best
     local confirmed = type(learned) == "table" and learned.word or (row.drop and row.drop[1])
         or (sharedLootWords and sharedLootWords.sale[base])
+    -- Never fall back to guessing adjectives for an item with a verified drop noun.
+    local verified = row.drop and row.drop[1]
+    if verified and (knownMisses[preferred] or savedMisses[preferred]) then
+        preferred, confirmed = verified, verified
+    end
     for word in base:gmatch("[a-z][a-z0-9'-]*") do
         -- A bo is a complete weapon name. Keep the prefix collision check
         -- against every other carried and equipped item, including bone gear.
         if (#word >= 3 or (word == "bo" and base == "thin lacquered cherry bo staff"))
             and not misses[word] and not knownMisses[word] and not savedMisses[word]
+            and (not verified or word == preferred)
             and word ~= "all" and word ~= "your"
             and word ~= "the" and word ~= "and" and word ~= "with"
             and word ~= "damaged" and word ~= "worn" and word ~= "broken"
             and (word == preferred or not best or #word > #best) then
             local unique = true
+            local exceptions = row.dropPrefixExceptions and row.dropPrefixExceptions[word]
             for _, other in ipairs(inventory.items) do
+                -- Only ignore an exact, catalogued false match among carried items.
+                -- A readied item or a conflicting local keyword always vetoes the drop.
+                local exception = exceptions and exceptions[other.name] and itemSelectors[other.name]
+                local excepted = exception and exception.drop and exception.drop[1]
+                    and exception.drop[1] ~= word and not other.equipped
                 if other.equipped or other.name ~= base then
-                    if lootKeyword(other.name, true) == word
-                        or (sharedLootWords and sharedLootWords.pickup[other.name] == word) then
+                    local known = grindDropSelectors[other.name]
+                    if (type(known) == "table" and known.word == word)
+                        or (sharedLootWords and (sharedLootWords.pickup[other.name] == word
+                            or sharedLootWords.sale[other.name] == word)) then
+                        unique = false
+                        break
+                    end
+                end
+                if other.equipped or (other.name ~= base and not excepted) then
+                    if lootKeyword(other.name, true) == word then
                         unique = false
                     end
                     for part in other.name:gmatch("[a-z][a-z0-9'-]*") do

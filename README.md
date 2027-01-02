@@ -61,6 +61,8 @@ A blocked exit gets up to five retries. The script stops in place on an unexpect
 
 GrindTurning counts earlier items with the same confirmed pickup word, including cheaper gear it has already dropped. For example, if a leather hood is first and a more valuable bearskin hood is second, it can send `get 2 hood`. If that number fails, it checks the room once and recalculates before retrying. A failed numbered pickup does not teach the script to avoid the keyword.
 
+With attacks off in the Wet Bar, another ordinary skeleton arriving leaves a valid first target in place. A death, departure or another player stripping a skeleton triggers a fresh room check. GrindTurning uses confirmed drop words for items such as the hammered copper shield (`shield`) and ebony parrying shield (`parrying`). It skips a conflicting drop if equipped gear could match.
+
 Use `grindturning mincost 35` to collect items with a **base cost of at least 35 silver** in the Wet Bar or a room with skeletons. The threshold uses the catalog cost before the shop's resale discount. A positive minimum skips unpriced and broken items. Coins and corpse stripping have independent settings.
 
 Use `grindturning mincost` to check the setting or `grindturning mincost off` to clear it. The setting is saved with the character's race, class and specialization. It starts off. Changing the minimum leaves carried items alone.
