@@ -23,10 +23,10 @@ return function(hunt, send, say, release, inventory, selector)
         local api = core()
         hunt.tripPickups = {}
         local book = api and api.load(hunt.character)
-        if not book or not book.fromTurning or not api.keyword or not book:beginCheck() then
+        if not book or not api.storesStartingInventory or not book:beginCheck() then
             return pause("Cannot save backpack history. Check DGCore and run dgcore update.")
         end
-        session = {api=api, phase="start", picked={}, tried={}, bags={}, checked=0, total=0}
+        session = {api=api, phase="start", picked={}, tried={}, misses={}, bags={}, checked=0, total=0}
     end
 
     function packs.status()
@@ -90,17 +90,29 @@ return function(hunt, send, say, release, inventory, selector)
         local job = table.remove(s.todo,1)
         if job then return request(s, "look in "..job.selector, "inspect", job) end
         local book = s.api.load(hunt.character)
-        if not book or not book:beginRun(hunt.grindInventory.items,s.bags,"grindturning") then
+        if not book or not book:beginRun(hunt.grindInventory.items,s.bags,"grindturning",true) then
             return pause("Check all backpacks are open and carried, then restart.")
         end
         s.book, s.phase = book, "ready"
         s.personal = book:personal()
+        s.starting = {}
+        for _,row in ipairs(hunt.grindInventory.items) do
+            local name = s.api.clean(row.name)
+            if not row.equipped and not s.personal[name] and s.api.allowed(name) then
+                s.starting[name] = (s.starting[name] or 0) + (row.quantity or 1)
+            end
+        end
+        s.packingStarting = next(s.starting) ~= nil
         say("Saved "..s.checked.." starting backpacks and inventory for "..hunt.character..".")
         return false
     end
 
     function packs.verified()
         return not hunt.backpackEnabled or (session and session.book ~= nil)
+    end
+
+    function packs.canCollect()
+        return packs.verified() and not (session and session.packingStarting)
     end
 
     function packs.canStartTrip()
@@ -143,7 +155,8 @@ return function(hunt, send, say, release, inventory, selector)
 
     function packs.store(now)
         local s = session
-        if not s or s.phase ~= "ready" or not next(s.picked) or hudBusy() then return false end
+        if not s or s.phase ~= "ready" or hudBusy() then return false end
+        if not s.packingStarting and not next(s.picked) then return false end
         local report = hunt.grindInventory
         if not report then return inventory(now) end
         local counts = {}
@@ -154,22 +167,38 @@ return function(hunt, send, say, release, inventory, selector)
         local destinations = s.api.list(report.items)
         for index,row in ipairs(report.items) do
             local name = s.api.clean(row.name)
-            if s.picked[name] and counts[name]==1 and not row.equipped and not row.broken
-                and not s.personal[name] and hunt.tripPickups[row.name] then
-                local word = selector(row, report)
+            local starting = s.packingStarting and s.starting[name] and counts[name] == s.starting[name]
+            local picked = s.picked[name] and counts[name]==1 and hunt.tripPickups[row.name]
+            if (starting or picked) and not row.equipped and not row.broken
+                and not s.personal[name] then
+                local word = selector(row, report, s.misses[name])
                 if word then
                     for position = #destinations, 1, -1 do
                         local job = destinations[position]
-                        local key = job.selector.."/"..name
+                        local key = job.selector.."/"..name.."/"..word
                         local bag = s.bags[job.selector]
                         if not s.tried[key] and bag and not bag.full and bag.name==job.name and bag.copies==job.copies
-                            and s.book:canStore(job.name,name) then
+                            and s.book:canStore(job.name,name,starting) then
                             s.tried[key], job.item, job.index, job.row = true, name, index, row
+                            job.key, job.word = key, word
+                            job.starting = starting
                             return request(s,"put "..word.." in "..job.selector,"put",job)
                         end
                     end
                 end
             end
+        end
+        return false
+    end
+
+    function packs.packStarting(now)
+        local s = session
+        if not s or not s.packingStarting then return false end
+        if hudBusy() then return true end
+        if packs.store(now) then return true end
+        s.packingStarting = false
+        if next(s.starting) then
+            say("Some loose items could not be packed. Continuing with eligible room loot.")
         end
         return false
     end
@@ -217,9 +246,19 @@ return function(hunt, send, say, release, inventory, selector)
                 if not report or report.items[job.index] ~= job.row or not s.book:transfer(job,line,false) then
                     return pause("Could not verify or save the backpack deposit.")
                 end
-                s.bags[job.selector].items[job.item] = 1
+                local contents = s.bags[job.selector].items
+                contents[job.item] = (contents[job.item] or 0) + 1
+                if job.starting then
+                    local remaining = s.starting[job.item] - 1
+                    s.starting[job.item] = remaining > 0 and remaining or nil
+                    s.tried[job.key] = nil
+                end
                 s.picked[job.item], hunt.tripPickups[job.row.name] = nil, nil
-                table.remove(report.items, job.index)
+                if (job.row.quantity or 1) > 1 then
+                    job.row.quantity = job.row.quantity - 1
+                else
+                    table.remove(report.items, job.index)
+                end
                 report.count = report.count - 1
                 hunt.gearInventoryFull, hunt.skippedGear = false, {}
                 s.phase, s.job, s.deadline = "ready", nil, nil
@@ -233,8 +272,19 @@ return function(hunt, send, say, release, inventory, selector)
                 end
                 s.phase, s.job, s.deadline = "ready", nil, nil
                 release()
-            elseif lower:match("^you have no ") or lower:match("^i don't see ")
-                or lower:match("^you can't ") or lower:match("^you cannot ") or lower:match("^it's closed") then
+            elseif lower:match("^you have no ") or lower:match("^i don't see ") or lower:match("^i see no ") then
+                local missing = lower:match('"([^"]+)"')
+                if missing==job.word then
+                    local misses = s.misses[job.item] or {}
+                    misses[job.word] = true
+                    s.misses[job.item] = misses
+                end
+                s.phase, s.job, s.deadline = "ready", nil, nil
+                release()
+            elseif lower:match("^you can't ") or lower:match("^you cannot ") then
+                s.phase, s.job, s.deadline = "ready", nil, nil
+                release()
+            elseif lower:match("^it's closed") then
                 hunt.grindInventory = nil
                 pause("Backpack or item changed.")
             end
@@ -252,6 +302,7 @@ return function(hunt, send, say, release, inventory, selector)
             pause("Another inventory action interrupted the backpack check.")
         elseif not readOnly then
             s.picked, hunt.tripPickups = {}, {}
+            s.starting, s.packingStarting = {}, false
             for _,bag in pairs(s.bags) do bag.full = nil end
         end
     end

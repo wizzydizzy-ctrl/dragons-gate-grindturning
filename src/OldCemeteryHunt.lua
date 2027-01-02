@@ -2576,7 +2576,7 @@ function hunt.grindExcludedLoot(name)
     return info and (info.kind == 17 or info.kind == 18)
 end
 
-local function grindDropWord(candidate, inventory)
+local function grindDropWord(candidate, inventory, packingMisses)
     local base = candidate.name
     local misses = hunt.grindDropMisses[base] or {}
     local row = itemSelectors[base] or {}
@@ -2603,6 +2603,7 @@ local function grindDropWord(candidate, inventory)
         -- against every other carried and equipped item, including bone gear.
         if (#word >= 3 or (word == "bo" and base == "thin lacquered cherry bo staff"))
             and not misses[word] and not knownMisses[word] and not savedMisses[word]
+            and not (packingMisses and packingMisses[word])
             and (not verified or word == preferred)
             and word ~= "all" and word ~= "your"
             and word ~= "the" and word ~= "and" and word ~= "with"
@@ -2708,7 +2709,7 @@ local function grindCoinsNext(now)
             hunt.grindCoinRefresh, hunt.grindCoinMiss, hunt.needsLook = true, true, true
         end
     end
-    if hunt.packs and not hunt.packs.verified() then return false end
+    if hunt.packs and not hunt.packs.canCollect() then return false end
     if hunt.grindCoinRefresh or not hunt.grindCoinsEnabled or not hunt.skeletonRoom then return false end
     for index, coin in ipairs(hunt.groundCoins) do
         if not hunt.gearInventoryFull or coin:match("^silver coins?$") then
@@ -2770,7 +2771,7 @@ local function grindLootNext(now)
         hunt.skippedGear[pendingGear.name], hunt.pendingGearPickup = true, nil
     end
     if not hunt.grindItemsEnabled or hunt.grindLootBlocked then return false end
-    if hunt.packs and not hunt.packs.verified() then return false end
+    if hunt.packs and not hunt.packs.canCollect() then return false end
     if hunt.packs and hunt.grindInventory
         and hunt.grindInventory.count >= (hunt.grindInventoryLimit or grindInventoryLimit)-1
         and hunt.packs.store(now) then return true end
@@ -3561,7 +3562,7 @@ local function tick()
     if not hunt.inScope then return end
 
     if grindTurning and hunt.packs and not healingUrgently and not hunt.pendingGearPickup
-        and not hunt.pendingCoinPickup and hunt.packs.prepare(now) then return end
+        and not hunt.pendingCoinPickup and (hunt.packs.prepare(now) or hunt.packs.packStarting(now)) then return end
 
     if hunt.crowdEscape then
         hunt.crowdEscape, hunt.escapeTried = nil, {}

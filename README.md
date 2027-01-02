@@ -49,7 +49,7 @@ This script sets Defensive on characters with verified stance eligibility. The s
 
 ## Optional backpack storage
 
-Run `dgcore update` and wait for it to finish. Use Core 0.1.10 or newer and Item Tools 1.1.46 or newer for protected sales. **Open each pack and carry it in inventory.** Leave any personal supplies in place.
+Run `dgcore update` and wait for it to finish. Use Core 0.1.11 or newer and Item Tools 1.1.47 or newer. **Put items you want to keep inside your open packs or equip them before starting.** Loose carried items are considered loot for sale.
 
 ```text
 grindturning items on
@@ -59,9 +59,9 @@ grindturning start
 
 Backpack storage starts off and saves separately for each character. The bare `grindturning backpack` flips the setting. When stopped, enabling it schedules a scan for the next start. During training, enabling it starts the check at the next safe opportunity. Use `grindturning status` to see progress such as `5/5 checked`.
 
-GrindTurning records equipped and loose gear, then checks every carried backpack, knapsack and wicker backpack before picking up any items or coins. It packs from the bottom of your inventory list upward, using the first pack last. Each command uses the appropriate `backpack`, `knapsack` or `wicker` keyword. At 24 occupied slots it tries packing before dropping anything. Only unique confirmed loose pickups can be dropped for a more valuable find while the switch is on. Personal items and packed loot stay put.
+GrindTurning checks every carried backpack, knapsack and wicker backpack. It protects their original contents, then packs eligible loose carried items for sale before picking up the room. It fills from the bottom of your inventory list upward, using the first pack last. Unpacked starting items that do not fit stay in inventory. Only confirmed room pickups qualify for automatic dropping when a better item appears.
 
-Only confirmed deposits become eligible for backpack retrieval by SellHunt. Stopping, restarting or turning storage off keeps that record. Manual SellHunt uses recorded deposits after GrindTurning with storage enabled. The automatic Wet Bar trip can also sell confirmed loose pickups from the current training run. Keep at least two slots free for withdrawals at the shop. Check `sellhunt preview` before selling. Avoid replacing recorded loot with an identical item because the game gives descriptions without unique IDs.
+Only confirmed deposits become eligible for backpack retrieval by SellHunt. This includes newly packed starting inventory and room pickups. Stopping, restarting or turning storage off keeps those records. The automatic Wet Bar trip can also sell confirmed loose pickups from the current run. Keep at least two slots free for withdrawals at the shop. Check `sellhunt preview` before selling. When a loot item has the same name as protected gear, the script leaves it in place.
 
 If a scan fails, item pickup and shop trips pause while training continues. SellHunt waits for a complete scan. Open and carry every backpack, then stop and restart with storage on. Do this before selling.
 

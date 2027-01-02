@@ -1,7 +1,7 @@
 -- All five physical bags have the same description. Reorder two before sale.
 local entry,command,line,view,expect,inventory,start,handlers,sent,notices,step = ...
 local api = assert(DGCore.modules.huntPacks)
-if not api.load("Tester").fromTurning or not api.keyword then
+if not api.storesStartingInventory then
     command("bac on")
     start("35","A bar is here.")
     expect("turn skeleton")
@@ -22,7 +22,7 @@ local function carry(extra,closed,pad)
     end
     line("  A wooden club [1.0 lb]")
     line("  An open personal cloth bag [1.0 lb]")
-    for i=1,pad or 0 do line("  Some worn leather city guardsman armor [7.0 lbs]") end
+    for i=1,pad or 0 do line("  Some worn leather city guardsman armor [7.0 lbs] (on body)") end
     if extra then line("  A "..extra.." [1.0 lb]") end
     line("Your inventory totals 60.0 lbs.")
     line(">")
@@ -32,7 +32,7 @@ local function inspect(where,duplicate)
     for i=1,5 do
         expect("look in "..selector(i))
         local val = (where==i or duplicate==i) and "a "..prize or nil
-        if i==1 then val=(val and val..", " or "").."a short iron rapier, a lantern, and a small canteen" end
+        if i==1 then val=(val and val..", " or "").."a short iron rapier, a lantern, a small canteen, a wooden club, and an open personal cloth bag" end
         if i==3 then val=(val and val..", " or "").."a small canteen and a wooden torch" end
         line(val and "Inside the open "..bag.." you see "..val.."." or "There is nothing inside that.")
     end
@@ -206,11 +206,18 @@ if api.keyword then
     line("An open small woven wicker backpack [1.1 lb]")
     line("An open large leather backpack [5.5 lbs]")
     line("An open large leather knapsack [5.5 lbs]")
+    line("A wooden club [1.0 lb]")
+    line("A wooden club [1.0 lb]")
     line("Your inventory totals 14.3 lbs.")
     for _,dest in ipairs({"wicker","2 backpack","knapsack"}) do
         expect("look in "..dest)
         line("There is nothing inside that.")
     end
+    for _=1,2 do
+        expect("put club in knapsack")
+        line("You place the wooden club within your open large leather knapsack.")
+    end
+    assert(api.load("Mixed").data["large leather knapsack"].loot["wooden club"]==2)
     expect("get close-faced")
     line("You pick up a "..prize..".")
     expect("put close-faced in knapsack")
