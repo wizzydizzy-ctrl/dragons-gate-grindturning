@@ -133,7 +133,6 @@ return function(hunt, send, say, release, inventory, selector)
         local name = s.api.clean(label)
         if not s.personal[name] and s.api.allowed(name) and not hunt.grindExcludedLoot(name)
             and not name:match("%f[%a]runes?%f[%A]") and not name:match("%f[%a]quivers?%f[%A]") then
-            for _,bag in pairs(s.book.data) do if bag.loot[name] then return false end end
             s.picked[name] = word
             return true
         end
@@ -178,9 +177,9 @@ return function(hunt, send, say, release, inventory, selector)
                         local key = job.selector.."/"..name.."/"..word
                         local bag = s.bags[job.selector]
                         if not s.tried[key] and bag and not bag.full and bag.name==job.name and bag.copies==job.copies
-                            and s.book:canStore(job.name,name,starting) then
+                            and s.book:canStore(job.name,name,true) then
                             s.tried[key], job.item, job.index, job.row = true, name, index, row
-                            job.key, job.word = key, word
+                            job.key, job.word, job.repeated = key, word, true
                             job.starting = starting
                             return request(s,"put "..word.." in "..job.selector,"put",job)
                         end
@@ -201,6 +200,13 @@ return function(hunt, send, say, release, inventory, selector)
             say("Some loose items could not be packed. Continuing with eligible room loot.")
         end
         return false
+    end
+
+    function packs.retry()
+        if hunt.running and hunt.grindTurning and hunt.backpackEnabled and reason then
+            hunt.grindInventory, hunt.grindLootBlocked = nil, nil
+            packs.reset()
+        end
     end
 
     -- Return true only for our confirmed put. Other inventory changes still
@@ -251,8 +257,8 @@ return function(hunt, send, say, release, inventory, selector)
                 if job.starting then
                     local remaining = s.starting[job.item] - 1
                     s.starting[job.item] = remaining > 0 and remaining or nil
-                    s.tried[job.key] = nil
                 end
+                s.tried[job.key] = nil
                 s.picked[job.item], hunt.tripPickups[job.row.name] = nil, nil
                 if (job.row.quantity or 1) > 1 then
                     job.row.quantity = job.row.quantity - 1

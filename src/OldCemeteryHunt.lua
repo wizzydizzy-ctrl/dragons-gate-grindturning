@@ -4191,6 +4191,9 @@ function hunt.command(action, commandName)
     if grindCommand and command == "backpack" and value == "status" then
         return message(grindToggles.backpack.status(), "GrindTurning")
     end
+    if grindCommand and command == "backpack" and value == "on" and hunt.packs then
+        hunt.packs.retry()
+    end
     local toggle = toggles[command]
     local validToggle = toggle and (value == "" or value == "on" or value == "off")
     if action == "help" then
